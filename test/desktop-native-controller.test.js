@@ -65,7 +65,7 @@ test('native controller converts physical monitor bounds with per-monitor scale'
   const app = await harness(t);
   app.host({ ...host, x: 200, y: 200, width: 2800, height: 1800, scale: 2,
     workArea: { x: 0, y: 0, width: 6000, height: 3200 } });
-  assert.deepEqual(app.state().bounds, { x: 1120, y: 208, width: STRIP_MAX_WIDTH * 2, height: STRIP_HEIGHT * 2 });
+  assert.deepEqual(app.state().bounds, { x: 1060, y: 208, width: STRIP_MAX_WIDTH * 2, height: STRIP_HEIGHT * 2 });
   await app.command('folded', true); assert.equal(app.state().bounds.width, FOLDED_WIDTH * 2);
 });
 

@@ -20,7 +20,7 @@ using Forms = System.Windows.Forms;
 
 internal sealed class MonitorWindow : Window
 {
-    private const int StripWidth = 520;
+    private const int StripWidth = 550;
     private const int StripHeight = 34;
     private const int StripRowHeight = 30;
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }

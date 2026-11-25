@@ -38,7 +38,7 @@ test('negative monitor origins and narrow screens remain visible', () => {
 test('default docking centers within the titlebar free of menus and window controls', () => {
   const wide = { x: 100, y: 100, width: 1400, height: 800 };
   const first = dockBounds(wide, size, work);
-  assert.deepEqual(first, { x: 640, y: 104, width: STRIP_WIDTH, height: STRIP_HEIGHT });
+  assert.deepEqual(first, { x: 625, y: 104, width: STRIP_WIDTH, height: STRIP_HEIGHT });
   const resized = dockBounds({ ...wide, width: 1500 }, size, work);
   assert.equal(resized.x - first.x, 50);
   assert.equal(resized.y, first.y);

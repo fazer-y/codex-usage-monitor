@@ -1,7 +1,7 @@
 'use strict';
 
-const STRIP_WIDTH = 520;
-const STRIP_MAX_WIDTH = 680;
+const STRIP_WIDTH = 550;
+const STRIP_MAX_WIDTH = 740;
 const STRIP_HEIGHT = 34;
 const FOLDED_WIDTH = 28;
 const DETAILS_HEIGHT = 284;
