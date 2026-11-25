@@ -20,6 +20,9 @@ using Forms = System.Windows.Forms;
 
 internal sealed class MonitorWindow : Window
 {
+    private const int StripWidth = 520;
+    private const int StripHeight = 34;
+    private const int StripRowHeight = 30;
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -51,7 +54,7 @@ internal sealed class MonitorWindow : Window
     internal MonitorWindow(string node, string[] args)
     {
         Title = "Codex Usage Monitor";
-        Width = 760; Height = 40; MinWidth = 1; MinHeight = 1;
+        Width = StripWidth; Height = StripHeight; MinWidth = 1; MinHeight = 1;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ShowActivated = false;
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"); FontSize = 11;
@@ -138,10 +141,10 @@ internal sealed class MonitorWindow : Window
 
     private void BuildControls()
     {
-        panel.CornerRadius = new CornerRadius(9); panel.BorderThickness = new Thickness(1); panel.Margin = new Thickness(2);
-        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
+        panel.CornerRadius = new CornerRadius(7); panel.BorderThickness = new Thickness(1); panel.Margin = new Thickness(1);
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(StripRowHeight) });
         layout.RowDefinitions.Add(new RowDefinition());
-        strip.Margin = new Thickness(7, 0, 7, 0);
+        strip.Margin = new Thickness(6, 0, 4, 0);
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); strip.ColumnDefinitions.Add(new ColumnDefinition()); strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var grip = new Canvas { Width = 8, Height = 16, Margin = new Thickness(0, 0, 5, 0) };
         foreach (double x in new double[] { 1, 5 }) foreach (double y in new double[] { 2, 7, 12 }) {
@@ -149,7 +152,8 @@ internal sealed class MonitorWindow : Window
         }
         model.Children.Add(grip);
         status = new Ellipse { Width = 5, Height = 5, Fill = accent, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center }; model.Children.Add(status);
-        title.FontSize = 10; title.VerticalAlignment = VerticalAlignment.Center; title.Text = "Waiting for a conversation"; title.Margin = new Thickness(0, 0, 5, 0); model.Children.Add(title);
+        title.FontSize = 11; title.MaxWidth = 172; title.TextTrimming = TextTrimming.CharacterEllipsis;
+        title.VerticalAlignment = VerticalAlignment.Center; title.Text = "Waiting for a conversation"; title.Margin = new Thickness(0, 0, 5, 0); model.Children.Add(title);
         effort.FontSize = 9; effortBadge.CornerRadius = new CornerRadius(4); effortBadge.Padding = new Thickness(4, 1, 4, 1); effortBadge.Child = effort; effortBadge.Visibility = Visibility.Collapsed; model.Children.Add(effortBadge);
         bolt = Glyph("M13,2 L4,14 L11,14 L10,22 L20,10 L13,10 Z", accent, 12, 14); bolt.Margin = new Thickness(5, 0, 0, 0); bolt.Visibility = Visibility.Collapsed; model.Children.Add(bolt);
         metrics.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(metrics, 1);
@@ -231,7 +235,7 @@ internal sealed class MonitorWindow : Window
     }
     private Button Button(string geometry, Action action)
     {
-        var button = new Button { Width = 22, Height = 24, Padding = new Thickness(3), BorderThickness = new Thickness(), Background = Brushes.Transparent, Content = Glyph(geometry, muted, 14, 14) };
+        var button = new Button { Width = 21, Height = 24, Padding = new Thickness(2), BorderThickness = new Thickness(), Background = Brushes.Transparent, Content = Glyph(geometry, muted, 14, 14) };
         var template = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border)); border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5)); border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
@@ -294,10 +298,11 @@ internal sealed class MonitorWindow : Window
     private void AdaptMetrics()
     {
         if (folded) return;
-        model.Measure(new Size(Double.PositiveInfinity, 34));
-        double budget = Math.Max(0, ActualWidth - model.DesiredSize.Width - 92), used = 0; bool full = false;
+        title.MaxWidth = Math.Max(0, Math.Min(172, ActualWidth - 154));
+        model.Measure(new Size(Double.PositiveInfinity, StripRowHeight));
+        double budget = Math.Max(0, ActualWidth - model.DesiredSize.Width - 77), used = 0; bool full = false;
         foreach (var item in metricItems) {
-            item.Panel.Visibility = Visibility.Visible; item.Panel.Measure(new Size(Double.PositiveInfinity, 34));
+            item.Panel.Visibility = Visibility.Visible; item.Panel.Measure(new Size(Double.PositiveInfinity, StripRowHeight));
             used += item.Panel.DesiredSize.Width; full = full || used > budget;
             item.Panel.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -309,14 +314,14 @@ internal sealed class MonitorWindow : Window
         panel.Child = folded ? (UIElement)restoreButton : layout;
         details.Visibility = expanded && !folded ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetRow(strip, detailsBelow ? 0 : 1); Grid.SetRow(details, detailsBelow ? 1 : 0);
-        layout.RowDefinitions[0].Height = detailsBelow ? new GridLength(34) : new GridLength(1, GridUnitType.Star);
-        layout.RowDefinitions[1].Height = detailsBelow ? new GridLength(1, GridUnitType.Star) : new GridLength(34);
+        layout.RowDefinitions[0].Height = detailsBelow ? new GridLength(StripRowHeight) : new GridLength(1, GridUnitType.Star);
+        layout.RowDefinitions[1].Height = detailsBelow ? new GridLength(1, GridUnitType.Star) : new GridLength(StripRowHeight);
         var expandGlyph = (FrameworkElement)expandButton.Content;
         expandGlyph.RenderTransformOrigin = new Point(0.5, 0.5); expandGlyph.RenderTransform = new RotateTransform(expanded == detailsBelow ? 180 : 0);
         if (!dragging) {
             var bounds = Json.Map(Json.Get(data, "bounds"));
             SetWindowPos(handle, Json.Flag(data, "topmost") ? new IntPtr(-1) : new IntPtr(-2),
-                (int)Json.Number(bounds, "x"), (int)Json.Number(bounds, "y"), (int)Json.Number(bounds, "width", 760), (int)Json.Number(bounds, "height", 40), 0x0010);
+                (int)Json.Number(bounds, "x"), (int)Json.Number(bounds, "y"), (int)Json.Number(bounds, "width", StripWidth), (int)Json.Number(bounds, "height", StripHeight), 0x0010);
         }
         if (Json.Flag(data, "visible")) { if (!IsVisible) Show(); } else if (IsVisible && !dragging) Hide();
         ApplyColors(); if (wasFolded && !folded && latest != null) Render(latest); if (expanded) RenderDetails();
@@ -347,7 +352,7 @@ internal sealed class MonitorWindow : Window
     private sealed class Metric
     {
         internal readonly string Kind;
-        internal readonly StackPanel Panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 7, 0) };
+        internal readonly StackPanel Panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
         internal readonly TextBlock Name = new TextBlock { FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
         internal readonly TextBlock Value = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         internal Metric(string kind) { Kind = kind; Panel.Children.Add(Name); Panel.Children.Add(Value); }

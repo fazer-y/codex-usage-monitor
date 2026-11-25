@@ -1,9 +1,9 @@
 'use strict';
 
-const STRIP_WIDTH = 760;
-const STRIP_MAX_WIDTH = 1280;
-const STRIP_HEIGHT = 40;
-const FOLDED_WIDTH = 32;
+const STRIP_WIDTH = 520;
+const STRIP_MAX_WIDTH = 680;
+const STRIP_HEIGHT = 34;
+const FOLDED_WIDTH = 28;
 const DETAILS_HEIGHT = 284;
 const SNAP_DISTANCE = 28;
 const TITLEBAR_LEFT = 340;

@@ -2,11 +2,11 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { dockBounds, snapPlacement, expandedBounds, foldedBounds, titlebarSpace, DEFAULT_PLACEMENT,
-  STRIP_MAX_WIDTH, FOLDED_WIDTH } = require('../desktop/docking');
+  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH } = require('../desktop/docking');
 
 const work = { x: 0, y: 0, width: 1600, height: 1000 };
 const host = { x: 100, y: 100, width: 1000, height: 600 };
-const size = { width: 760, height: 40 };
+const size = { width: STRIP_WIDTH, height: STRIP_HEIGHT };
 
 test('bottom docking uses space outside the host and follows movement', () => {
   const placement = { edge: 'bottom', offset: 16 };
@@ -38,7 +38,7 @@ test('negative monitor origins and narrow screens remain visible', () => {
 test('default docking centers within the titlebar free of menus and window controls', () => {
   const wide = { x: 100, y: 100, width: 1400, height: 800 };
   const first = dockBounds(wide, size, work);
-  assert.deepEqual(first, { x: 520, y: 104, width: 760, height: 40 });
+  assert.deepEqual(first, { x: 640, y: 104, width: STRIP_WIDTH, height: STRIP_HEIGHT });
   const resized = dockBounds({ ...wide, width: 1500 }, size, work);
   assert.equal(resized.x - first.x, 50);
   assert.equal(resized.y, first.y);
@@ -47,16 +47,16 @@ test('default docking centers within the titlebar free of menus and window contr
 });
 
 test('narrow titlebars shrink the strip while retaining both control margins', () => {
-  const result = dockBounds(host, size, work);
-  assert.deepEqual(result, { x: 440, y: 104, width: 520, height: 40 });
+  const result = dockBounds({ ...host, width: 800 }, size, work);
+  assert.deepEqual(result, { x: 440, y: 104, width: 320, height: STRIP_HEIGHT });
 });
 
 test('adaptive titlebar width grows with the host and stops at the content limit', () => {
   const display = { x: 0, y: 0, width: 3000, height: 1600 };
   const widthAt = width => dockBounds({ x: 0, y: 0, width, height: 1000 }, { ...size, width: STRIP_MAX_WIDTH }, display).width;
+  assert.equal(widthAt(800), 320);
   assert.equal(widthAt(1000), 520);
-  assert.equal(widthAt(1400), 920);
-  assert.equal(widthAt(1700), 1220);
+  assert.equal(widthAt(1400), STRIP_MAX_WIDTH);
   assert.equal(widthAt(2400), STRIP_MAX_WIDTH);
 });
 
@@ -89,7 +89,7 @@ test('bottom expansion grows upward and shallow displays retain the strip anchor
   assert.equal(expanded.detailsBelow, false);
   assert.equal(expanded.bounds.y + expanded.bounds.height, strip.y + strip.height);
   const shallow = { x: 0, y: 0, width: 800, height: 200 };
-  const nearBottom = { x: 10, y: 150, width: 760, height: 40 };
+  const nearBottom = { x: 10, y: 150, ...size };
   const flipped = expandedBounds(nearBottom, true, shallow, true);
   assert.equal(flipped.detailsBelow, false);
   assert.equal(flipped.bounds.y, 0);
@@ -112,14 +112,14 @@ test('folded titlebar handle moves to the right beyond the centered content limi
 
 test('floating fold preserves the original right edge and full strip bounds', () => {
   const strip = { x: 250, y: 350, width: 760, height: 40 };
-  assert.deepEqual(foldedBounds(strip, work), { x: 978, y: 350, width: FOLDED_WIDTH, height: 40 });
+  assert.deepEqual(foldedBounds(strip, work), { x: 1010 - FOLDED_WIDTH, y: 350, width: FOLDED_WIDTH, height: 40 });
   assert.deepEqual(expandedBounds(strip, false, work, true).bounds, strip);
 });
 
 test('folded handles remain accessible on negative monitors and partially offscreen hosts', () => {
   const display = { x: -1600, y: -1000, width: 1600, height: 1000 };
   const strip = { x: -1260, y: -996, width: 1120, height: 40 };
-  assert.deepEqual(foldedBounds(strip, display), { x: -172, y: -996, width: FOLDED_WIDTH, height: 40 });
+  assert.deepEqual(foldedBounds(strip, display), { x: -140 - FOLDED_WIDTH, y: -996, width: FOLDED_WIDTH, height: 40 });
   const clamped = foldedBounds({ ...strip, y: -1100 }, display, 600);
   assert.equal(clamped.x + clamped.width, 0);
   assert.equal(clamped.y, -1000);

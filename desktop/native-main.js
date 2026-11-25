@@ -27,7 +27,8 @@ function createNativeController({ send, service, userData, observerFactory = obs
   let folded = saved.version === 2 && saved.folded === true;
   let placement = saved.version === 2 && ['top', 'bottom', 'left', 'right'].includes(saved.placement?.edge)
     ? saved.placement : { ...DEFAULT_PLACEMENT };
-  let anchor = saved.version === 2 && Number.isFinite(saved.bounds?.x) ? saved.bounds : null;
+  let anchor = saved.version === 2 && ['x', 'y', 'width'].every(key => Number.isFinite(saved.bounds?.[key]))
+    ? { ...saved.bounds, width: Math.min(saved.bounds.width, STRIP_MAX_WIDTH), height: STRIP_HEIGHT } : null;
   let expanded = false;
   let detailsBelow = true;
   let host = null;

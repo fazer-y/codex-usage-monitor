@@ -7,7 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { createNativeController } = require('../desktop/native-main');
 const { themeFromConfig } = require('../desktop/theme');
-const { FOLDED_WIDTH } = require('../desktop/docking');
+const { FOLDED_WIDTH, STRIP_HEIGHT, STRIP_MAX_WIDTH } = require('../desktop/docking');
 
 async function harness(t, saved = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-native-'));
@@ -42,11 +42,11 @@ test('native controller folds, follows host movement, restores adaptive titlebar
   await app.command('expanded', true);
   assert.equal(app.state().bounds.height, 284);
   await app.command('folded', true);
-  assert.deepEqual(app.state().bounds, { x: 2328, y: 104, width: FOLDED_WIDTH, height: 40 });
+  assert.deepEqual(app.state().bounds, { x: 2360 - FOLDED_WIDTH, y: 104, width: FOLDED_WIDTH, height: STRIP_HEIGHT });
   assert.equal(app.state().expanded, false);
-  app.host({ ...host, x: 200, y: 180, width: 1400 });
+  app.host({ ...host, x: 200, y: 180, width: 940 });
   await app.command('folded', false);
-  assert.deepEqual(app.state().bounds, { x: 540, y: 184, width: 920, height: 40 });
+  assert.deepEqual(app.state().bounds, { x: 540, y: 184, width: 460, height: STRIP_HEIGHT });
   assert.equal(app.preferences().folded, false);
 });
 
@@ -65,16 +65,17 @@ test('native controller converts physical monitor bounds with per-monitor scale'
   const app = await harness(t);
   app.host({ ...host, x: 200, y: 200, width: 2800, height: 1800, scale: 2,
     workArea: { x: 0, y: 0, width: 6000, height: 3200 } });
-  assert.deepEqual(app.state().bounds, { x: 880, y: 208, width: 1840, height: 80 });
+  assert.deepEqual(app.state().bounds, { x: 1120, y: 208, width: STRIP_MAX_WIDTH * 2, height: STRIP_HEIGHT * 2 });
   await app.command('folded', true); assert.equal(app.state().bounds.width, FOLDED_WIDTH * 2);
 });
 
-test('native controller reuses saved floating position and persists fold without losing width', async t => {
+test('native controller retains floating position and caps the width of older saved layouts', async t => {
   const bounds = { x: 170, y: 220, width: 1024, height: 40 };
+  const resized = { ...bounds, width: STRIP_MAX_WIDTH, height: STRIP_HEIGHT };
   const app = await harness(t, { version: 2, docked: false, folded: true, bounds });
-  assert.deepEqual(app.state().bounds, { x: 1162, y: 220, width: FOLDED_WIDTH, height: 40 });
-  await app.command('show'); assert.deepEqual(app.state().bounds, bounds);
-  await app.command('folded', true); assert.deepEqual(app.preferences().bounds, bounds);
+  assert.deepEqual(app.state().bounds, { x: 170 + STRIP_MAX_WIDTH - FOLDED_WIDTH, y: 220, width: FOLDED_WIDTH, height: STRIP_HEIGHT });
+  await app.command('show'); assert.deepEqual(app.state().bounds, resized);
+  await app.command('folded', true); assert.deepEqual(app.preferences().bounds, resized);
 });
 
 test('native updates coalesce stable snapshots and expose the same view through MCP', async t => {
