@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 - 2026-12-12
+
+- Customize the order and visibility of 16 title-bar counters. The strip saves preferences across launches.
+- Compare turn and session cache hit rates. Inspect context headroom, compactions and recorded quota resets.
+- Filter by project, roll nested subagents into their parent conversation and export the filtered details.
+- Compare model speed, first-token latency and tool time. Pick a day from the interactive usage calendar.
+- Deduplicate compaction events and isolate concurrent cache writes from the strip and dashboard.
+- Preserve the folded strip during upgrades and wait for the installed window observer to exit before replacing it.
+- Follow both desktop route formats and hide the strip on Dot pages without local session logs.
+
 ## 0.4.2 - 2026-12-12
 
 - Center the model name, reasoning effort and Fast Mode icon on the same line at different Windows display scales.
