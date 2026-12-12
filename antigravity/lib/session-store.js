@@ -16,6 +16,28 @@ function openDatabase(file) {
   return db;
 }
 
+function prepareSession(db, onInvalidRow) {
+  const steps = db.prepare('SELECT COUNT(*) FILTER (WHERE step_type = 14) AS turns,'
+    + ' COUNT(*) FILTER (WHERE step_type = 132) AS tools,'
+    + ' MAX(CASE WHEN step_type = 14 THEN idx END) AS lastTurnIndex FROM steps');
+  const rows = db.prepare('SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx');
+  return {
+    steps,
+    *generations(start = 0) {
+      for (const { idx, data } of rows.iterate(start)) {
+        let call;
+        try { call = data && decodeGeneration(data); } catch { /* Ignore malformed generation data. */ }
+        if (!call) {
+          onInvalidRow();
+          continue;
+        }
+        call.idx = idx;
+        yield call;
+      }
+    },
+  };
+}
+
 class ConversationCatalog {
   constructor(root) {
     this.file = path.join(root, 'conversation_summaries.db');
@@ -29,7 +51,7 @@ class ConversationCatalog {
     this.db ??= openDatabase(this.file);
     const version = this.db.prepare('PRAGMA data_version').get().data_version;
     if (this.version !== version) {
-      this.rows = this.db.prepare('SELECT conversation_id AS id, title FROM conversation_summaries WHERE title <> ?').all('');
+      this.rows = this.db.prepare('SELECT conversation_id AS id, title FROM conversation_summaries').all();
       this.version = version;
     }
     return this.rows;
@@ -47,15 +69,11 @@ class SessionReader {
   constructor(file, cache, onInvalidRow) {
     this.db = openDatabase(file);
     this.cache = cache;
-    this.onInvalidRow = onInvalidRow;
     this.version = null;
     this.sample = null;
     try {
-      this.readSteps = this.db.prepare('SELECT COUNT(*) FILTER (WHERE step_type = 14) AS turns,'
-        + ' COUNT(*) FILTER (WHERE step_type = 132) AS tools,'
-        + ' MAX(CASE WHEN step_type = 14 THEN idx END) AS lastTurnIndex FROM steps');
+      this.queries = prepareSession(this.db, onInvalidRow);
       this.readRange = this.db.prepare('SELECT COUNT(*) AS count, MAX(idx) AS last FROM gen_metadata');
-      this.readGenerations = this.db.prepare('SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx');
     } catch (error) {
       this.db.close();
       throw error;
@@ -68,23 +86,16 @@ class SessionReader {
 
     this.db.exec('BEGIN');
     try {
-      const stepStats = this.readSteps.get();
+      const stepStats = this.queries.steps.get();
       const range = this.readRange.get();
       const previous = this.cache.range;
-      const reset = !previous || range.last === null || range.last < previous.last
+      const reset = previous?.last == null || range.last === null || range.last < previous.last
         || range.count < previous.count || range.count - previous.count > range.last - previous.last;
       // The newest generation can be updated in place by a later commit.
       const start = reset ? 0 : previous.last;
       const entries = new Map(reset ? [] : this.cache.entries);
       entries.delete(start);
-      for (const { idx, data } of this.readGenerations.iterate(start)) {
-        try {
-          const call = data ? decodeGeneration(data) : null;
-          if (call) entries.set(idx, call);
-        } catch {
-          this.onInvalidRow();
-        }
-      }
+      for (const call of this.queries.generations(start)) entries.set(call.idx, call);
       this.sample = { ...stepStats, ...summarizeGenerations(entries.values(), stepStats.lastTurnIndex) };
       this.cache.entries = entries;
       this.cache.range = range;
@@ -163,4 +174,4 @@ class SessionStore {
   }
 }
 
-module.exports = { SessionStore };
+module.exports = { SessionStore, openDatabase, prepareSession };

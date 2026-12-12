@@ -44,11 +44,9 @@ function span(bytes) {
   return Number.isSafeInteger(seconds) && nanos < 1e9 ? seconds + nanos / 1e9 : null;
 }
 
-function packedIndices(bytes) {
-  const values = [];
+function* packedIndices(bytes) {
   const cursor = { offset: 0 };
-  while (cursor.offset < bytes.length) values.push(varint(bytes, cursor));
-  return values;
+  while (cursor.offset < bytes.length) yield varint(bytes, cursor);
 }
 
 module.exports = { fields, text, span, packedIndices };

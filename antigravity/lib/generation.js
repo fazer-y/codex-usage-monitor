@@ -59,28 +59,46 @@ function readChatModel(bytes) {
 function decodeGeneration(bytes) {
   let model = null;
   let id = '';
+  let firstStepIndex = null;
   let lastStepIndex = -1;
   for (const { number, wire, value } of fields(bytes)) {
     if (number === 1 && wire === 2) model = readChatModel(value);
-    if (number === 2 && wire === 2) {
-      for (const index of packedIndices(value)) lastStepIndex = Math.max(lastStepIndex, index);
+    if (number === 2 && (wire === 2 || wire === 0)) {
+      // The model step precedes its tool steps. Tools may finish after the next user input.
+      for (const index of wire === 2 ? packedIndices(value) : [value]) {
+        if (!Number.isSafeInteger(index)) continue;
+        firstStepIndex ??= index;
+        lastStepIndex = Math.max(lastStepIndex, index);
+      }
     }
-    if (number === 2 && wire === 0) lastStepIndex = Math.max(lastStepIndex, value);
     if (number === 4 && wire === 2 && value.length <= 256) id = text(value);
   }
-  return model && { ...model, id: model.usage?.responseId || id, lastStepIndex };
+  return model && { ...model, id: model.usage?.responseId || id, firstStepIndex, lastStepIndex };
 }
 
-function summarizeGenerations(generations, lastTurnIndex) {
+function* uniqueGenerations(generations) {
   const seen = new Set();
-  const result = { model: '', effort: '', steps: 0, measuredCalls: 0, promptTokens: 0, cachedTokens: 0,
-    writtenTokens: 0, outputTokens: 0, reasoningTokens: 0, lastPromptTokens: null, turnOutputTokens: null,
-    hitRate: null, tokensPerSecond: null, firstTokenSeconds: null, streamingSeconds: null };
-  let lastTimedCall = null;
   for (const call of generations) {
     if (call.id && seen.has(call.id)) continue;
     if (call.id) seen.add(call.id);
+    yield call;
+  }
+}
+
+function hasStreamingSample(call) {
+  return call.usage?.output > 1 && call.streamingSeconds >= 0.05;
+}
+
+function summarizeGenerations(generations, lastTurnIndex = null) {
+  const result = { model: '', effort: '', steps: 0, measuredCalls: 0, promptTokens: 0, cachedTokens: 0,
+    writtenTokens: 0, outputTokens: 0, reasoningTokens: 0, lastPromptTokens: null, turnOutputTokens: null,
+    turnSteps: lastTurnIndex === null ? null : 0, turnPromptTokens: null, turnCachedTokens: null, turnHitRate: null,
+    hitRate: null, tokensPerSecond: null, firstTokenSeconds: null, streamingSeconds: null };
+  let lastTimedCall = null;
+  for (const call of uniqueGenerations(generations)) {
+    const currentTurn = lastTurnIndex !== null && (call.firstStepIndex ?? call.lastStepIndex) >= lastTurnIndex;
     result.steps++;
+    if (currentTurn) result.turnSteps++;
     if (call.name) { result.model = call.name; result.effort = call.effort; }
     if (!call.usage) continue;
     const usage = call.usage;
@@ -91,19 +109,22 @@ function summarizeGenerations(generations, lastTurnIndex) {
     result.outputTokens += usage.output;
     result.reasoningTokens += usage.reasoning;
     result.lastPromptTokens = usage.prompt;
-    if (lastTurnIndex !== null && call.lastStepIndex >= lastTurnIndex) {
+    if (currentTurn) {
+      result.turnPromptTokens = (result.turnPromptTokens ?? 0) + usage.prompt;
+      result.turnCachedTokens = (result.turnCachedTokens ?? 0) + usage.cached;
       result.turnOutputTokens = (result.turnOutputTokens ?? 0) + usage.output;
     }
     lastTimedCall = call;
   }
   if (result.promptTokens > 0) result.hitRate = result.cachedTokens / result.promptTokens;
+  if (result.turnPromptTokens > 0) result.turnHitRate = result.turnCachedTokens / result.turnPromptTokens;
   if (lastTimedCall) {
     const { usage, firstTokenSeconds, streamingSeconds } = lastTimedCall;
     result.firstTokenSeconds = firstTokenSeconds;
     result.streamingSeconds = streamingSeconds;
-    if (usage.output > 1 && streamingSeconds >= 0.05) result.tokensPerSecond = usage.output / streamingSeconds;
+    if (hasStreamingSample(lastTimedCall)) result.tokensPerSecond = usage.output / streamingSeconds;
   }
   return result;
 }
 
-module.exports = { decodeGeneration, summarizeGenerations };
+module.exports = { decodeGeneration, summarizeGenerations, uniqueGenerations, hasStreamingSample };
