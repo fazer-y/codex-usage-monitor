@@ -26,8 +26,10 @@
     <div class="row filters">
       <div class="row filter-set">
         <button id="ids" aria-haspopup="true" aria-expanded="false"></button>
+        <button id="projects" aria-haspopup="true" aria-expanded="false"></button>
         <button id="models" aria-haspopup="true" aria-expanded="false"></button>
         <div class="select"><select id="kind"></select></div>
+        <label class="row merge"><input type="checkbox" id="group-agents"><span data-text="groupAgents"></span></label>
         <button id="reset" class="subtle" hidden></button>
       </div>
       <div class="row segmented" id="period"></div>
@@ -35,7 +37,7 @@
     <div class="row dates" id="custom" hidden><input type="date" id="from"><span>–</span><input type="date" id="to"></div>
     <div class="cards" id="cards"></div>
     <div class="charts">
-      <section class="trend"><div class="row section-title"><h2 data-text="trend"></h2><div id="measure" class="row segmented"></div></div>
+      <section class="trend"><div class="row section-title"><div id="view" class="row tabs"></div><div id="measure" class="row segmented"></div></div>
         <div id="graph"></div>
         <div id="legend" class="row"></div>
       </section>
@@ -44,7 +46,9 @@
       </section>
     </div>
     <section class="details">
-      <div class="row section-title"><div class="row tabs" id="tab"></div><label class="search"><input type="search" id="search"></label></div>
+      <div class="row section-title"><div class="row tabs" id="tab"></div>
+        <div class="row table-options"><div id="columns" class="row segmented"></div><label class="search"><input type="search" id="search"></label></div>
+      </div>
       <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
       <div class="row pagination"><div id="rows-info"></div><div class="row"><button class="icon" id="prev"></button><span id="page"></span><button class="icon" id="next"></button></div></div>
     </section>

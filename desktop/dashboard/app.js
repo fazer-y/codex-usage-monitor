@@ -15,6 +15,7 @@
     return node;
   };
   const icons = {
+    projects: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
     refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6', export: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
     chats: 'M4 4h16v12H9l-5 4zM8 8h8M8 12h5', models: 'M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5',
     search: 'M17 17l4 4M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0',
@@ -87,11 +88,27 @@
   const pct = x => x == null ? '—' : Number((x * 100).toFixed(1)) + '%';
   const usd = (x, partial) => partial && !x ? '—' : (partial ? '≥' : '') + '$' +
     x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: x < 0.01 ? 4 : 2 });
-  const metric = (row, key, compact = true) => key === 'hit' ? pct(row.hit)
-    : ['usd', 'savings'].includes(key) ? usd(row[key], row.partial) : (compact ? fmt(row[key]) : num(row[key]));
+  function duration(ms) {
+    if (ms < 1000) return num(ms) + ' ms';
+    if (ms < 60000) return Number((ms / 1000).toFixed(2)) + ' s';
+    if (ms < 3600000) return Number((ms / 60000).toFixed(1)) + ' min';
+    return Number((ms / 3600000).toFixed(2)) + ' h';
+  }
+  function metric(row, key, compact = true) {
+    const value = row[key];
+    if (value == null) return '—';
+    if (key === 'hit') return pct(value);
+    if (key === 'speed') return Number(value.toFixed(compact ? 1 : 2)) + ' token/s';
+    if (['ttft', 'generationMs', 'toolMs'].includes(key)) return compact ? duration(value) : num(value) + ' ms';
+    if (['usd', 'savings'].includes(key)) return usd(value, row.partial);
+    return compact ? fmt(value) : num(value);
+  }
   const dayKey = date => new Intl.DateTimeFormat('sv-SE', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
   const sessions = new Map(), colors = new Map();
-  const blank = () => ({ ids: new Set(), models: new Set(), kind: '', from: '', to: '' });
+  const blank = () => ({ ids: new Set(), projects: new Set(), models: new Set(), kind: '', groupAgents: false, from: '', to: '' });
+  const facets = { ids: ['allChats', 'conversation', 'chats'], projects: ['allProjects', 'project', 'projects'], models: ['allModels', 'model', 'models'] };
+  const timingHints = { speed: 'speedHint', ttft: 'ttftHint', toolMs: 'toolHint' };
+  let view = 'trend', columns = 'usage', timing = 'speed', projects, roots;
   let filters = blank(), period = 'all', measure = 'tokens', tab = 'chats', search = '', page = 0;
   let order = 'tokens', direction = -1, report, series, activeChoice, draft;
   let poll, stopped = false, busy = false, failure = false, loaded = 0, stamp = '', frame;
@@ -154,9 +171,23 @@
     for (const s of sessions.values()) for (const row of s.rows || []) models.set(row.model, modelName(row.model, row.label));
     return models;
   }
+  function projectList() {
+    const names = new Map(), counts = new Map();
+    for (const chat of roots.values()) {
+      const key = chat.projectKey || 'unknown', name = chat.projectName || t('noProject');
+      if (names.has(key) || (!chat.rows?.length && !chat.projectKey)) continue;
+      names.set(key, name);
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    for (const [key, name] of names) {
+      if (counts.get(name) > 1) names.set(key, name + ' · ' + key.slice(-6));
+    }
+    return names;
+  }
   function choices() {
     const needle = $('#find').value.trim().toLowerCase();
-    const options = activeChoice === 'ids' ? [...sessions.values()].map(s => [s.id, title(s), s.kind]) : [...modelList()];
+    const options = activeChoice === 'ids' ? [...new Set(roots.values())].map(s => [s.id, title(s), s.kind])
+      : activeChoice === 'projects' ? [...projects] : [...modelList()];
     const list = $('#choices');
     list.replaceChildren();
     for (const [key, label, kind] of options) {
@@ -188,8 +219,12 @@
     box.style.top = Math.max(8, Math.min(rect.bottom + 7, innerHeight - box.offsetHeight - 10)) + 'px';
     $('#find').focus();
   }
+  function resetOrder() {
+    order = tab === 'dates' ? 'label' : columns === 'usage' ? 'tokens' : timing;
+    direction = -1; page = 0;
+  }
   function setTab(value) {
-    tab = value; order = tab === 'dates' ? 'label' : 'tokens'; direction = -1; change();
+    tab = value; resetOrder(); change();
   }
   function selectModel(key) {
     filters.models = filters.models.size === 1 && filters.models.has(key) ? new Set() : new Set([key]);
@@ -201,21 +236,37 @@
   }
   function controls() {
     const models = modelList();
-    for (const key of ['ids', 'models']) {
+    for (const [key, [all, singular, symbol]] of Object.entries(facets)) {
       const node = $('#' + key), set = filters[key], first = [...set][0];
-      const name = !set.size ? t(key === 'ids' ? 'allChats' : 'allModels')
-        : set.size > 1 ? t('selected') + ' ' + set.size + ' · ' + t(key === 'ids' ? 'conversation' : 'model')
-        : key === 'ids' ? title(sessions.get(first)) : models.get(first) || first;
-      node.replaceChildren(icon(key === 'ids' ? 'chats' : 'models'), el('span', '', name), icon('down', 13));
+      const name = !set.size ? t(all) : set.size > 1 ? t('selected') + ' ' + set.size + ' · ' + t(singular)
+        : key === 'ids' ? title(sessions.get(first)) : key === 'projects' ? projects.get(first) || t('noProject') : models.get(first) || first;
+      node.replaceChildren(icon(symbol), el('span', '', name), icon('down', 13));
       node.title = name; node.classList.toggle('active', set.size > 0);
     }
     $('#kind').value = filters.kind;
-    $('#reset').hidden = !(filters.ids.size || filters.models.size || filters.kind || period !== 'all' || search);
+    $('#group-agents').disabled = Boolean(filters.kind);
+    $('#group-agents').checked = filters.groupAgents && !filters.kind;
+    $('.merge').title = t(filters.kind ? 'groupNeedsAll' : 'groupHint');
+    $('#reset').hidden = !(filters.ids.size || filters.models.size || filters.projects.size || filters.kind || filters.groupAgents || period !== 'all' || search);
     $('#custom').hidden = period !== 'custom';
     $('#from').value = filters.from; $('#to').value = filters.to;
     group('#period', ['all', 'week', 'month', 'custom'], period, choosePeriod);
-    group('#measure', ['tokens', 'requests', 'usd'], measure, key => { measure = key; render(); });
-    group('#tab', ['chats', 'dates', 'models'], tab, setTab);
+    // An already-running older MCP worker can serve the new markup before it loads the calendar bundle.
+    const views = typeof UsageCalendar === 'undefined' ? ['trend', 'performance'] : ['trend', 'performance', 'calendar'];
+    group('#view', views, view, key => {
+      view = key; columns = key === 'performance' ? key : 'usage'; resetOrder(); render();
+    });
+    if (view === 'performance') {
+      group('#measure', Object.keys(timingHints), timing, key => {
+        timing = key;
+        if (columns === 'performance') resetOrder();
+        render();
+      });
+      for (const [i, button] of [...$('#measure').children].entries()) button.title = t(Object.values(timingHints)[i]);
+    } else group('#measure', ['tokens', 'requests', 'usd'], measure, key => { measure = key; render(); });
+    $('#legend').hidden = view === 'calendar';
+    group('#columns', ['usage', 'performance'], columns, key => { columns = key; resetOrder(); controls(); table(); });
+    group('#tab', ['chats', 'dates', 'models', 'projects'], tab, setTab);
   }
 
   function cards() {
@@ -244,11 +295,11 @@
   }
   const range = point => point.key === point.end ? point.key : point.key + ' – ' + point.end;
   function tip(event, point) {
-    const box = $('#tooltip');
-    box.replaceChildren(el('b', '', range(point) + '  ·  ' + metric(point, measure, false)));
-    for (const row of [...point.parts.values()].sort((a, b) => b[measure] - a[measure]).slice(0, 10)) {
+    const box = $('#tooltip'), key = view === 'performance' ? timing : measure;
+    box.replaceChildren(el('b', '', range(point) + '  ·  ' + metric(point, key, false)));
+    for (const row of [...point.parts.values()].filter(row => row[key] != null).sort((a, b) => b[key] - a[key]).slice(0, 10)) {
       const line = el('div', 'row');
-      line.append(dot(row.key), el('span', '', modelName(row.key, row.label)), el('strong', '', metric(row, measure, false)));
+      line.append(dot(row.key), el('span', '', modelName(row.key, row.label)), el('strong', '', metric(row, key, false)));
       box.append(line);
     }
     box.hidden = false;
@@ -260,28 +311,51 @@
   function hideTip() { $('#tooltip').hidden = true; }
   function graph() {
     const node = $('#graph'), width = node.clientWidth, height = node.clientHeight;
+    if (view === 'calendar' && width) {
+      UsageCalendar.render(node, { dates: report.dates, filters, today: dayKey(new Date()), measure, locale,
+        format: measure === 'usd' ? value => usd(value) : num, onPick: day => selectDay(day, day), emptyText: t(busy ? 'loading' : 'empty') });
+      return;
+    }
     if (!series?.length || !width) { node.replaceChildren(el('div', 'empty', t(busy ? 'loading' : 'empty'))); return; }
-    const left = measure === 'usd' ? 65 : 49, top = 12, bottom = height - 24, dy = bottom - top;
+    const lines = view === 'performance', key = lines ? timing : measure;
+    const left = lines || key === 'usd' ? 69 : 49, top = 12, bottom = height - 24, dy = bottom - top;
     const dx = (width - left - 14) / series.length;
-    const peak = Math.max(...series.map(p => p[measure])) || 1;
+    const samples = lines ? series.flatMap(p => [...p.parts.values()].map(row => row[key]).filter(Number.isFinite)) : series.map(p => p[key]);
+    if (!samples.length) { node.replaceChildren(el('div', 'empty', t('noTiming'))); return; }
+    const peak = samples.reduce((max, value) => Math.max(max, value), 0) || 1;
     const step = 10 ** (Math.floor(Math.log10(peak)) - 1);
     const ceiling = Math.ceil(peak / step) * step;
-    const chart = svg('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'group', 'aria-label': t('trend') });
+    const chart = svg('svg', { viewBox: '0 0 ' + width + ' ' + height, role: 'group', 'aria-label': t(view) + ' · ' + t(key) });
     const tick = Math.max(1, Math.ceil(54 / dx));
     for (let i = 0; i <= 4; i++) {
       const y = bottom - dy * i / 4, value = ceiling * i / 4;
+      const label = value > 1000 ? fmt(value) : String(Number(value.toPrecision(3)));
       chart.append(svg('line', { x1: left, x2: width - 5, y1: y, y2: y, stroke: 'var(--line)', 'stroke-dasharray': i ? '3 4' : '0' }),
-        svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end' }, (measure === 'usd' ? '$' : '') +
-          (value > 1000 ? fmt(value) : String(Number(value.toPrecision(3))))));
+        svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end' }, lines ? key === 'speed' ? label + ' t/s' : duration(value)
+          : (key === 'usd' ? '$' : '') + label));
+    }
+    if (lines) {
+      // Keep gaps where a model has no timing samples on a given day.
+      for (const model of report.models) {
+        let previous;
+        series.forEach((point, i) => {
+          const value = point.parts.get(model.key)?.[key];
+          if (value == null) { previous = null; return; }
+          const x = left + (i + .5) * dx, y = bottom - value / ceiling * dy, stroke = color(model.key);
+          if (previous) chart.append(svg('line', { x1: previous.x, y1: previous.y, x2: x, y2: y, stroke, 'stroke-width': 2 }));
+          chart.append(svg('circle', { cx: x, cy: y, r: dx < 10 ? 1.8 : 3, fill: stroke, stroke: 'var(--paper)', 'stroke-width': 1 }));
+          previous = { x, y };
+        });
+      }
     }
     const groupWidth = Math.max(1, Math.min(42, dx * .69));
     series.forEach((point, i) => {
       const x = left + (i + .5) * dx;
-      const g = svg('g', { tabindex: 0, role: 'button', 'aria-label': range(point) + ' ' + metric(point, measure, false) });
+      const g = svg('g', { tabindex: 0, role: 'button', 'aria-label': range(point) + ' ' + metric(point, key, false) });
       g.append(svg('rect', { x: x - dx / 2, y: top - 4, width: dx, height: dy + 4, fill: 'var(--soft)', opacity: 0, class: 'hover' }));
       let y = bottom;
-      for (const row of report.models) {
-        const value = point.parts.get(row.key)?.[measure];
+      for (const row of lines ? [] : report.models) {
+        const value = point.parts.get(row.key)?.[key];
         if (!value) continue;
         const h = value / ceiling * dy;
         y -= h;
@@ -321,7 +395,8 @@
       button.append(dot(row.key), el('b', '', name), el('span', '', metric(row, measure)), el('strong', '', pct(share)));
       legend.append(dot(row.key), name);
       button.onclick = legend.onclick = () => selectModel(row.key);
-      $('#shares').append(button); $('#legend').append(legend);
+      $('#shares').append(button);
+      if (view !== 'performance' || row[timing] != null) $('#legend').append(legend);
     }
     const center = el('div', 'center');
     center.append(el('b', '', report.models.length), el('span', 'muted', t('modelCount')));
@@ -330,12 +405,15 @@
   }
   const pageSize = 10;
   function table() {
-    const nameKey = { chats: 'conversation', dates: 'date', models: 'model' }[tab];
-    const cols = ['label', 'tokens', 'requests', 'input', 'cached', 'hit', 'output', 'reasoning', 'usd', 'savings'];
-    if (report.all.writes) cols.splice(5, 0, 'writes');
+    const nameKey = { chats: 'conversation', dates: 'date', models: 'model', projects: 'project' }[tab];
+    const cols = columns === 'performance'
+      ? ['label', 'speed', 'ttft', 'toolMs', 'generated', 'generationMs', 'timedRequests', 'firstTokenCount']
+      : ['label', 'tokens', 'requests', 'input', 'cached', 'hit', 'output', 'reasoning', 'usd', 'savings'];
+    if (columns === 'usage' && report.all.writes) cols.splice(5, 0, 'writes');
     const row = el('tr');
     for (const key of cols) {
       const th = el('th'), b = el('button', key === order ? 'active' : '', t(key === 'label' ? nameKey : key));
+      if (timingHints[key]) b.title = t(timingHints[key]);
       if (key === order) {
         const arrow = icon('down', 12);
         if (direction > 0) arrow.style.transform = 'rotate(180deg)';
@@ -346,10 +424,14 @@
     }
     $('thead').replaceChildren(row);
     const name = r => tab === 'dates' ? r.key === 'unknown' ? t('unknown') : r.label
+      : tab === 'projects' ? projects.get(r.key) || t('noProject')
       : tab === 'chats' ? title(sessions.get(r.key)) : modelName(r.key, r.label);
     const rows = report[tab].filter(r => name(r).toLowerCase().includes(search));
-    rows.sort((a, b) => direction * (order === 'label' ? name(a).localeCompare(name(b), locale)
-      : (a[order] ?? -1) - (b[order] ?? -1)));
+    rows.sort((a, b) => {
+      if (order === 'label') return direction * name(a).localeCompare(name(b), locale);
+      if (a[order] == null || b[order] == null) return Number(a[order] == null) - Number(b[order] == null);
+      return direction * (a[order] - b[order]);
+    });
     const pages = Math.max(1, Math.ceil(rows.length / pageSize));
     page = Math.min(page, pages - 1);
     const body = $('tbody');
@@ -359,18 +441,19 @@
       if (tab === 'models') button.append(dot(group.key));
       button.append(el('span', 'cell-name', name(group)));
       if (tab === 'chats' && group.kind && group.kind !== 'chat') button.append(el('span', 'tag', t(group.kind)));
+      if (group.agents) button.append(el('span', 'tag', '+' + group.agents + ' ' + t('agent')));
       if (group.archived) button.append(el('span', 'tag', t('archived')));
       button.title = t('pick') + ' · ' + name(group) + (group.last ? ' · ' + group.last : '');
       button.onclick = () => {
         if (tab === 'chats') { filters.ids = new Set([group.key]); setTab('models'); }
+        else if (tab === 'projects') { filters.projects = new Set([group.key]); setTab('chats'); }
         else if (tab === 'models') { filters.models = new Set([group.key]); setTab('dates'); }
         else if (group.key !== 'unknown') { filters.from = filters.to = group.key; period = 'custom'; setTab('chats'); }
       };
       lead.append(button);
       if (tab === 'chats' && !filters.models.size && !filters.from && !filters.to) {
-        const chat = sessions.get(group.key);
-        if (chat.turns != null) lead.append(el('div', 'muted',
-          [group.last, num(chat.turns) + ' ' + t('turns'), num(chat.tools) + ' ' + t('tools')].filter(Boolean).join(' · ')));
+        if (group.turns != null) lead.append(el('div', 'muted',
+          [group.last, num(group.turns) + ' ' + t('turns'), num(group.tools) + ' ' + t('tools')].filter(Boolean).join(' · ')));
       }
       tr.append(lead);
       for (const key of cols.slice(1)) {
@@ -408,10 +491,12 @@
   }
   function render() {
     cancelAnimationFrame(frame); hideTip();
-    report = UsageStats.aggregate(sessions.values(), filters);
+    roots = UsageStats.groupSessions(sessions, filters);
+    projects = projectList();
+    report = UsageStats.aggregate(sessions, filters);
     series = UsageStats.timeline(report, filters, dayKey(new Date()));
     controls(); cards(); graph(); distribution(); table(); status();
-    $('#scope').textContent = 'Codex  /  ' + t('subtotal') + '  ' + report.chats.length + ' / ' + sessions.size;
+    $('#scope').textContent = 'Codex  /  ' + t('subtotal') + '  ' + report.chats.length + ' / ' + new Set(roots.values()).size;
     $('#source').textContent = [timeZone, t('basis')].filter(Boolean).join('  ·  ');
     $('#basis').textContent = ['API Standard', checked].filter(Boolean).join('  ·  ');
   }
@@ -490,8 +575,17 @@
   document.querySelectorAll('.search').forEach(node => node.prepend(icon('search', 15)));
   $('.select').append(icon('down', 13));
   $('#find').oninput = choices;
-  for (const id of ['ids', 'models']) $('#' + id).onclick = () => openChoice(id);
-  $('#kind').onchange = e => { filters.kind = e.target.value; change(); };
+  for (const id of Object.keys(facets)) $('#' + id).onclick = () => openChoice(id);
+  $('#group-agents').onchange = e => {
+    filters.groupAgents = e.target.checked;
+    if (filters.groupAgents) filters = UsageStats.groupSelection(sessions, filters);
+    change();
+  };
+  $('#kind').onchange = e => {
+    filters.kind = e.target.value;
+    if (filters.kind) filters.groupAgents = false;
+    change();
+  };
   $('#all').onclick = () => { draft.clear(); choices(); };
   $('#apply').onclick = () => { if (activeChoice) filters[activeChoice] = new Set(draft); change(); };
   $('#refresh').onclick = () => load(true);
@@ -501,7 +595,7 @@
   $('#search').oninput = e => { search = e.target.value.trim().toLowerCase(); page = 0; table(); controls(); };
   for (const id of ['from', 'to']) $('#' + id).onchange = e => { filters[id] = e.target.value; change(); };
   $('#export').onclick = save;
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('#chooser,#ids,#models')) closeChoice(); });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#chooser,#ids,#projects,#models')) closeChoice(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeChoice(); hideTip(); } });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) clearTimeout(poll);

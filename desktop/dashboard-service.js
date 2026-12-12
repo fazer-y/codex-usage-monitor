@@ -5,14 +5,14 @@ const path = require('node:path');
 const os = require('node:os');
 
 const resource = {
-  uri: 'ui://codex-usage-monitor/dashboard-v1.html',
+  uri: 'ui://codex-usage-monitor/dashboard-v2.html',
   name: 'Usage Monitor',
   mimeType: 'text/html;profile=mcp-app',
   _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
 };
 const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const dashboardTools = [{
-  name: 'open_usage_dashboard', title: 'Usage Monitor', description: 'Explore local Codex conversation usage by date and model.',
+  name: 'open_usage_dashboard', title: 'Usage Monitor', description: 'Explore local Codex usage by project, conversation, date and model.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations,
   _meta: { ui: { resourceUri: resource.uri, visibility: ['app'] }, 'openai/ui': { entrypoints: [{ type: 'global' }] } },
 }, {
@@ -24,8 +24,8 @@ const dashboardTools = [{
 
 function renderDashboard() {
   const read = name => fs.readFileSync(path.join(__dirname, 'dashboard', name), 'utf8');
-  return read('index.html').replace('/* CSS */', () => read('style.css'))
-    .replace('/* APP */', () => ['stats.js', 'messages.js', 'app.js'].map(read).join('\n'))
+  return read('index.html').replace('/* CSS */', () => ['style.css', 'calendar.css'].map(read).join('\n'))
+    .replace('/* APP */', () => ['stats.js', 'calendar.js', 'messages.js', 'app.js'].map(read).join('\n'))
     .replace('__APP_VERSION__', () => require('../package.json').version);
 }
 
@@ -76,11 +76,16 @@ function createReport({ codexHome = require('../lib/session').defaultCodexHome()
           rows.push({ day, model: key, label: modelDisplayName(key), requests: usage.requests,
             input: usage.inputTokens, cached: usage.cachedInputTokens, writes: usage.cacheWriteInputTokens,
             output: usage.outputTokens, reasoning: usage.reasoningOutputTokens, tokens: usage.totalTokens,
+            generated: usage.generation.outputTokens, generationMs: usage.generation.durationMs,
+            timedRequests: usage.generation.requestCount, firstTokenMs: usage.firstToken.durationMs,
+            firstTokenCount: usage.firstToken.count, toolMs: usage.toolDurationMs,
             usd: price?.knownUsd || 0, savings: price?.breakdown.cacheSavings || 0,
-            partial: !price?.complete || summary.accountingIncomplete || summary.parseFailures > 0 });
+            partial: (usage.requests > 0 && !price?.complete) || summary.accountingIncomplete || summary.parseFailures > 0 });
         }
       }
       return { id, rows, kind: summary.kind || 'chat', turns: summary.turnCount, tools: summary.toolCallCount,
+        projectKey: summary.projectKey || 'unknown', projectName: summary.projectName || '',
+        parentThreadId: summary.parentThreadId,
         incomplete: Boolean(summary.parseFailures || summary.accountingIncomplete) };
     } catch { return { id, unavailable: true }; }
   }

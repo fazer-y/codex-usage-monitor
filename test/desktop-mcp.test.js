@@ -71,6 +71,11 @@ test('MCP initializes, lists its read-only tool, and returns live usage through 
   assert.doesNotMatch(html, /__APP_VERSION__/);
   assert.match(html, /ui\/initialize/);
   assert.match(html, /usage_history/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  assert.doesNotThrow(() => new (require('node:vm').Script)(script));
+  assert.match(script, /const UsageCalendar =/);
+  assert.match(html, /\.usage-calendar\s*\{/);
+  assert.match(html, /id="group-agents"/);
   assert.doesNotMatch(html, /<(script|link)[^>]+(?:src|href)=/i);
   assert.deepEqual((await client.callTool({ name: open.name, arguments: {} })).structuredContent, { view: 'usage' });
   await assert.rejects(client.readResource({ uri: 'ui://other/page' }), /Unknown UI resource/);
