@@ -21,7 +21,7 @@ if (process.platform === 'win32') {
     `/win32icon:${path.join(__dirname, 'assets', 'icon.ico')}`,
     ...['PresentationFramework.dll', 'PresentationCore.dll', 'WindowsBase.dll'].map(name => `/r:${path.join(wpf, name)}`),
     '/r:System.Xaml.dll', '/r:System.Web.Extensions.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
-    path.join(__dirname, 'native', 'NativeLauncher.cs'), path.join(__dirname, 'native', 'MonitorWindow.cs')],
+    ...['NativeLauncher.cs', 'MonitorWindow.cs', 'StripEditor.cs'].map(name => path.join(__dirname, 'native', name))],
   { encoding: 'utf8', windowsHide: true });
   if (gui.stdout) process.stdout.write(gui.stdout);
   if (gui.stderr) process.stderr.write(gui.stderr);

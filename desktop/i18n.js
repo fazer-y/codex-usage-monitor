@@ -19,7 +19,16 @@ const messages = {
     toolDuration: 'Tool time', requestRates: 'Request rates',
     rateSummary: 'Input ${input} · cache read {cached} · output ${output} / million tokens',
     costBreakdown: 'Cost breakdown', costSummary: 'Input {input} · cache read {cached} · cache write {writes} · output {output}',
-    cacheSavings: 'Cache savings', quotaUsed: 'Quota used', cache: 'Cache', context: 'Context',
+    cacheSavings: 'Cache savings', cache: 'Session cache', turnCache: 'Turn cache', context: 'Context',
+    turnCacheDescription: 'Cached input tokens / all input tokens in this turn', latestHit: 'Latest request hit rate {percent}',
+    remaining: 'Context left', contextSummary: '{percent} used · {tokens} tokens left',
+    remainingDescription: '{input} / {window} tokens · estimated {remaining} left',
+    afterCompaction: 'Waiting for the first usage record after compaction',
+    compactions: 'Compactions', compactionsDescription: 'Context compactions recorded in this conversation',
+    lastCompaction: 'Last compacted {time}', quotaLeft: '{window} left', quotaWindow: '{window} quota',
+    quotaSummary: '{left} left · {used} used', quotaReset: 'Resets in {duration} ({time} local)',
+    quotaRecorded: 'Recorded in this conversation at {time} local', quotaMissing: 'No usage recorded for this quota window',
+    resetUnknown: 'Reset time unavailable', quotaExpired: 'Expired', quotaPast: 'Reset at {time} local · awaiting new usage',
     stepNumber: 'Step {value}', turnNumber: 'Turn {value}', tools: 'Tools', toolCount: '{value}', elapsed: 'Time', turnOutput: 'Turn output',
     cacheDescription: 'Session cache-read tokens / session input tokens', contextDescription: 'Latest request input / model context window',
     tokensDescription: 'Total session input and output tokens', stepsDescription: 'Model requests in the current turn',
@@ -27,6 +36,8 @@ const messages = {
     firstResponseDescription: 'First-token latency recorded in the log', outputDescription: 'Output tokens in the current turn',
     costDescription: 'Estimated with public Standard API token prices', costEstimate: 'API equivalent {price}', priceTable: 'Price table',
     showStrip: 'Show statistics strip', dockTitlebar: 'Center in the Codex titlebar', refresh: 'Refresh', quit: 'Quit',
+    customizeStrip: 'Customize strip', restoreDefaults: 'Restore defaults', apply: 'Apply', cancel: 'Cancel',
+    moveUp: 'Move up', moveDown: 'Move down', customHint: 'Higher items appear first when space is limited.', enabledCount: '{count} selected',
     detach: 'Detach', expandDetails: 'Expand usage details', collapseDetails: 'Collapse usage details',
     foldStrip: 'Fold strip to the right', expandStrip: 'Expand statistics strip',
     detailsLabel: 'Conversation usage details', stripLabel: 'Codex conversation statistics', dragStrip: 'Drag to move the strip',
@@ -51,7 +62,16 @@ const messages = {
     toolDuration: '工具累计耗时', requestRates: '本次请求单价',
     rateSummary: '输入 ${input} · 缓存读取 {cached} · 输出 ${output} / 百万 Token',
     costBreakdown: '费用明细', costSummary: '输入 {input} · 缓存读取 {cached} · 缓存写入 {writes} · 输出 {output}',
-    cacheSavings: '缓存节省', quotaUsed: '额度已用', cache: '缓存', context: '上下文',
+    cacheSavings: '缓存节省', cache: '会话缓存', turnCache: '本轮缓存', context: '上下文',
+    turnCacheDescription: '本轮缓存读取 Token / 本轮输入 Token', latestHit: '最近一次请求命中率 {percent}',
+    remaining: '上下文剩余', contextSummary: '已用 {percent} · 剩余 {tokens} Token',
+    remainingDescription: '已用 {input} / {window} Token · 预计剩余 {remaining} Token',
+    afterCompaction: '等待压缩后的首条用量记录',
+    compactions: '压缩', compactionsDescription: '当前会话记录的上下文压缩次数',
+    lastCompaction: '上次压缩于 {time}', quotaLeft: '{window} 剩余', quotaWindow: '{window} 额度',
+    quotaSummary: '剩余 {left} · 已用 {used}', quotaReset: '{duration}后重置（本地时间 {time}）',
+    quotaRecorded: '本次会话记录于本地时间 {time}', quotaMissing: '当前会话尚未记录此周期的额度',
+    resetUnknown: '重置时间未知', quotaExpired: '已过期', quotaPast: '已于本地时间 {time} 重置，等待新记录',
     stepNumber: '第{value}步', turnNumber: '第{value}轮', tools: '工具', toolCount: '{value}次', elapsed: '耗时', turnOutput: '本轮输出',
     cacheDescription: '会话缓存读取 Token / 会话输入 Token', contextDescription: '最近一次请求输入 / 模型上下文窗口',
     tokensDescription: '会话累计输入和输出 Token', stepsDescription: '当前轮模型请求次数', turnsDescription: '会话累计轮数',
@@ -59,6 +79,8 @@ const messages = {
     outputDescription: '当前轮累计输出 Token', costDescription: '按公开 API Standard Token 价目表估算',
     costEstimate: 'API 等价估算 {price}', priceTable: '价目表',
     showStrip: '显示统计条', dockTitlebar: '居中吸附到 Codex 标题栏', refresh: '刷新', quit: '退出',
+    customizeStrip: '自定义统计条', restoreDefaults: '恢复默认', apply: '应用', cancel: '取消',
+    moveUp: '上移', moveDown: '下移', customHint: '空间有限时，优先显示排在上方的项目。', enabledCount: '已选 {count} 项',
     detach: '解除吸附', expandDetails: '展开用量详情', collapseDetails: '收起用量详情',
     foldStrip: '向右收起统计条', expandStrip: '展开统计条', detailsLabel: '会话用量详情', stripLabel: 'Codex 会话统计',
     dragStrip: '拖动统计条以调整位置', reasoning: '思考强度：{effort}', fastMode: '已开启 Fast Mode', readingUsage: '正在读取本地用量',
@@ -82,7 +104,16 @@ const messages = {
     toolDuration: '工具累計時間', requestRates: '本次請求單價',
     rateSummary: '輸入 ${input} · 快取讀取 {cached} · 輸出 ${output} / 百萬 Token',
     costBreakdown: '費用明細', costSummary: '輸入 {input} · 快取讀取 {cached} · 快取寫入 {writes} · 輸出 {output}',
-    cacheSavings: '快取節省', quotaUsed: '已用額度', cache: '快取', context: '上下文',
+    cacheSavings: '快取節省', cache: '對話快取', turnCache: '本輪快取', context: '上下文',
+    turnCacheDescription: '本輪快取讀取 Token / 本輪輸入 Token', latestHit: '最近一次請求命中率 {percent}',
+    remaining: '上下文剩餘', contextSummary: '已用 {percent} · 剩餘 {tokens} Token',
+    remainingDescription: '已用 {input} / {window} Token · 預估剩餘 {remaining} Token',
+    afterCompaction: '等待壓縮後的第一筆用量記錄',
+    compactions: '壓縮', compactionsDescription: '目前對話記錄的上下文壓縮次數',
+    lastCompaction: '上次壓縮於 {time}', quotaLeft: '{window} 剩餘', quotaWindow: '{window} 額度',
+    quotaSummary: '剩餘 {left} · 已用 {used}', quotaReset: '{duration}後重設（本機時間 {time}）',
+    quotaRecorded: '本次對話記錄於本機時間 {time}', quotaMissing: '目前對話尚未記錄此週期的額度',
+    resetUnknown: '重設時間未知', quotaExpired: '已過期', quotaPast: '已於本機時間 {time} 重設，等待新記錄',
     stepNumber: '第{value}步', turnNumber: '第{value}輪', tools: '工具', toolCount: '{value}次', elapsed: '耗時', turnOutput: '本輪輸出',
     cacheDescription: '對話快取讀取 Token / 對話輸入 Token', contextDescription: '最近一次請求輸入 / 模型上下文視窗',
     tokensDescription: '對話累計輸入及輸出 Token', stepsDescription: '本輪模型請求次數', turnsDescription: '對話累計輪數',
@@ -90,6 +121,8 @@ const messages = {
     outputDescription: '本輪累計輸出 Token', costDescription: '依公開 API Standard Token 價目表估算',
     costEstimate: 'API 等價估算 {price}', priceTable: '價目表',
     showStrip: '顯示統計列', dockTitlebar: '置中吸附至 Codex 標題列', refresh: '重新整理', quit: '結束',
+    customizeStrip: '自訂統計列', restoreDefaults: '還原預設值', apply: '套用', cancel: '取消',
+    moveUp: '上移', moveDown: '下移', customHint: '空間有限時，優先顯示排在上方的項目。', enabledCount: '已選 {count} 項',
     detach: '解除吸附', expandDetails: '展開用量詳情', collapseDetails: '收合用量詳情',
     foldStrip: '向右收合統計列', expandStrip: '展開統計列', detailsLabel: '對話用量詳情', stripLabel: 'Codex 對話統計',
     dragStrip: '拖曳統計列以調整位置', reasoning: '推理強度：{effort}', fastMode: '已開啟 Fast Mode', readingUsage: '正在讀取本機用量',
@@ -110,4 +143,29 @@ function translator(locale) {
     .replace(/\{(\w+)\}/g, (_match, name) => String(values[name] ?? ''));
 }
 
-module.exports = { resolveLocale, translator, messages };
+const fieldLabels = {
+  en: {
+    speed: 'Throughput', cache: 'Session cache hit rate', turnCache: 'Turn cache hit rate', context: 'Context used',
+    tokens: 'Session tokens', steps: 'Steps this turn', turns: 'Session turns', tools: 'Tool calls this turn',
+    elapsed: 'Turn duration', ttft: 'Time to first token', output: 'Turn output tokens', cost: 'Estimated API cost',
+    remaining: 'Context tokens left', compactions: 'Context compactions', quota5h: '5-hour quota left', quota7d: 'Weekly quota left',
+  },
+  'zh-CN': {
+    speed: '输出速度', cache: '会话缓存命中率', turnCache: '本轮缓存命中率', context: '上下文使用率',
+    tokens: '会话总 Token', steps: '本轮步数', turns: '会话轮数', tools: '本轮工具调用次数',
+    elapsed: '本轮耗时', ttft: '首个 Token 延迟', output: '本轮输出 Token', cost: 'API 等价费用',
+    remaining: '上下文剩余 Token', compactions: '上下文压缩次数', quota5h: '5 小时剩余额度', quota7d: '每周剩余额度',
+  },
+  'zh-TW': {
+    speed: '輸出速度', cache: '對話快取命中率', turnCache: '本輪快取命中率', context: '上下文使用率',
+    tokens: '對話總 Token', steps: '本輪步數', turns: '對話輪數', tools: '本輪工具呼叫次數',
+    elapsed: '本輪時間', ttft: '首個 Token 延遲', output: '本輪輸出 Token', cost: 'API 等價費用',
+    remaining: '上下文剩餘 Token', compactions: '上下文壓縮次數', quota5h: '5 小時剩餘額度', quota7d: '每週剩餘額度',
+  },
+};
+
+function metricLabels(locale) {
+  return { ...fieldLabels[resolveLocale(locale)] };
+}
+
+module.exports = { resolveLocale, translator, messages, metricLabels };

@@ -13,6 +13,7 @@ const { createManagedLifecycle } = require('./managed-lifecycle');
 const { monitorAddress, createMonitorBridge } = require('./monitor-bridge');
 const { createStartupPricing } = require('./pricing-updater');
 const { translator } = require('./i18n');
+const { parseStripMetrics, stripPreferences, stripSnapshot } = require('./strip-preferences');
 const { dockBounds, snapPlacement, expandedBounds, foldedBounds, titlebarSpace,
   DEFAULT_PLACEMENT, STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT } = require('./docking');
 
@@ -22,12 +23,16 @@ function createNativeController({ send, service, userData, observerFactory = obs
   lifecycleOptions = { managed: process.argv.includes('--managed') }, onExit = () => {} }) {
   const settingsFile = path.join(userData, 'window-state.json');
   let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8')); } catch {}
-  let docked = saved.version === 2 ? saved.docked !== false : true;
-  let folded = saved.version === 2 && saved.folded === true;
-  let placement = saved.version === 2 && ['top', 'bottom', 'left', 'right'].includes(saved.placement?.edge)
+  try {
+    const state = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    if (state?.version === 2) saved = state;
+  } catch {}
+  let stripMetrics = parseStripMetrics(saved.stripMetrics) || parseStripMetrics('default');
+  let docked = saved.docked !== false;
+  let folded = saved.folded === true;
+  let placement = ['top', 'bottom', 'left', 'right'].includes(saved.placement?.edge)
     ? saved.placement : { ...DEFAULT_PLACEMENT };
-  let anchor = saved.version === 2 && ['x', 'y', 'width'].every(key => Number.isFinite(saved.bounds?.[key]))
+  let anchor = ['x', 'y', 'width'].every(key => Number.isFinite(saved.bounds?.[key]))
     ? { ...saved.bounds, width: Math.min(saved.bounds.width, STRIP_MAX_WIDTH), height: STRIP_HEIGHT } : null;
   let expanded = false;
   let detailsBelow = true;
@@ -50,6 +55,7 @@ function createNativeController({ send, service, userData, observerFactory = obs
   let uiSignature = '';
   let snapshotSignature = '';
   let themeSignature = '';
+  let locale = null;
   let previousHostPid = null;
   let resolveHost;
   const firstHost = new Promise(resolve => { resolveHost = resolve; });
@@ -67,7 +73,8 @@ function createNativeController({ send, service, userData, observerFactory = obs
   function save() {
     try {
       fs.mkdirSync(userData, { recursive: true });
-      fs.writeFileSync(settingsFile, JSON.stringify({ version: 2, docked, placement, folded, bounds: anchor }) + '\n');
+      const state = { ...saved, version: 2, docked, placement, folded, bounds: anchor, stripMetrics };
+      fs.writeFileSync(settingsFile, JSON.stringify(state) + '\n');
     } catch (error) { console.error('Window preferences: ' + error.message); }
   }
 
@@ -125,6 +132,31 @@ function createNativeController({ send, service, userData, observerFactory = obs
     synchronize();
   }
 
+  function sendPreferences() {
+    send({ event: 'preferences', data: stripPreferences(stripMetrics, locale) });
+  }
+
+  function updateTheme(key) {
+    const palette = theme.forView(key, native?.systemDark || false, native?.locale || 'en');
+    const t = translator(palette.locale);
+    const labels = Object.fromEntries(['showStrip', 'dockTitlebar', 'refresh', 'quit',
+      'detach', 'expandDetails', 'collapseDetails', 'foldStrip', 'expandStrip', 'dragStrip', 'fastMode',
+      'overview', 'byModel', 'byDate', 'localDates', 'noHistory', 'customizeStrip', 'restoreDefaults',
+      'apply', 'cancel', 'moveUp', 'moveDown', 'customHint'].map(key => [key, t(key)]));
+    labels.enabledCount = t('enabledCount', { count: '{count}' });
+    const data = { ...palette, labels };
+    const signature = JSON.stringify(data);
+    if (signature !== themeSignature) { themeSignature = signature; send({ event: 'theme', data }); }
+    if (locale !== palette.locale) { locale = palette.locale; sendPreferences(); }
+  }
+
+  function sendSnapshot() {
+    if (!latest) return;
+    const data = stripSnapshot(latest, stripMetrics);
+    const signature = JSON.stringify({ ...data, generatedAt: null });
+    if (signature !== snapshotSignature) { snapshotSignature = signature; send({ event: 'snapshot', data }); }
+  }
+
   function refresh() {
     if (stopped) return Promise.resolve(latest);
     if (refreshTask) { refreshAgain = true; return refreshTask; }
@@ -143,18 +175,11 @@ function createNativeController({ send, service, userData, observerFactory = obs
       synchronize();
       const key = snapshot.selection?.mode === 'desktop' ? snapshot.selection.id + ':' + snapshot.selection.viewedAt
         : snapshot.summary?.sessionId || snapshot.transcriptPath || 'waiting';
-      const palette = theme.forView(key, native?.systemDark || false, native?.locale || 'en');
-      const t = translator(palette.locale);
-      const translated = { ...palette, labels: Object.fromEntries(['showStrip', 'dockTitlebar', 'refresh', 'quit',
-        'detach', 'expandDetails', 'collapseDetails', 'foldStrip', 'expandStrip', 'dragStrip', 'fastMode',
-        'overview', 'byModel', 'byDate', 'localDates', 'noHistory'].map(key => [key, t(key)])) };
-      const nextTheme = JSON.stringify(translated);
-      if (nextTheme !== themeSignature) { themeSignature = nextTheme; send({ event: 'theme', data: translated }); }
-      latest = snapshotToViewModel(snapshot, now(), palette.locale);
+      updateTheme(key);
+      latest = snapshotToViewModel(snapshot, now(), locale);
       summary = snapshot.summary;
       latest.activeTurnStartedAt = snapshot.summary?.currentTurn?.status === 'active' ? snapshot.summary.currentTurn.startedAt : null;
-      const signature = JSON.stringify({ ...latest, generatedAt: null });
-      if (signature !== snapshotSignature) { snapshotSignature = signature; send({ event: 'snapshot', data: latest }); }
+      sendSnapshot();
       updateHistory();
       return latest;
     })().catch(error => { console.error('Usage refresh: ' + error.message); return latest; }).finally(() => {
@@ -175,6 +200,7 @@ function createNativeController({ send, service, userData, observerFactory = obs
 
   async function start(value) {
     native = value;
+    updateTheme();
     if (process.argv.includes('--show')) reveal();
     synchronize();
     pricing = pricingFactory({ file: path.join(userData, 'pricing.json'), fetch });
@@ -200,7 +226,15 @@ function createNativeController({ send, service, userData, observerFactory = obs
     if (stopped || !native) return;
     if (value.method === 'show') reveal();
     else if (value.method === 'refresh') await refresh();
-    else if (value.method === 'expanded') {
+    else if (value.method === 'preferences') {
+      const next = parseStripMetrics(value.value);
+      if (!next || JSON.stringify(next) === JSON.stringify(stripMetrics)) return;
+      stripMetrics = next;
+      save();
+      sendPreferences();
+      sendSnapshot();
+      return;
+    } else if (value.method === 'expanded') {
       expanded = typeof value.value === 'boolean' ? value.value && !folded : !expanded && !folded;
       collapse.setExpanded(expanded);
       updateHistory();

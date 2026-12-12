@@ -18,7 +18,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
-internal sealed class MonitorWindow : Window
+internal sealed partial class MonitorWindow : Window
 {
     private const int StripWidth = 550;
     private const int StripHeight = 34;
@@ -130,6 +130,11 @@ internal sealed class MonitorWindow : Window
             case "theme":
                 colors = Json.Map(Json.Get(data, "colors")); labels = Json.Map(Json.Get(data, "labels"));
                 SetColors(); ApplyColors(); BuildContextMenu(); if (latest != null) Render(latest); break;
+            case "preferences":
+                preferences = data;
+                editButton.IsEnabled = HasPreferences;
+                BuildContextMenu();
+                break;
             case "snapshot": latest = data; if (!folded) Render(data); break;
             case "history":
                 history = data;
@@ -188,6 +193,10 @@ internal sealed class MonitorWindow : Window
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
         refreshButton = Button("M21,12 A9,9 0 1 1 18.4,5.6 L21,8 M21,3 L21,8 L16,8", () => Send("refresh"));
         DockPanel.SetDock(refreshButton, Dock.Right); header.Children.Add(refreshButton);
+        editButton = Button("M4,7 H8 M12,7 H20 M4,17 H12 M16,17 H20 M12,7 A2,2 0 1 1 8,7 A2,2 0 1 1 12,7 M16,17 A2,2 0 1 1 12,17 A2,2 0 1 1 16,17", EditStrip);
+        editButton.IsEnabled = HasPreferences;
+        editButton.Margin = new Thickness(4, 0, 4, 0);
+        DockPanel.SetDock(editButton, Dock.Right); header.Children.Add(editButton);
         conversation.FontSize = 12; conversation.FontWeight = FontWeights.SemiBold; conversation.TextTrimming = TextTrimming.CharacterEllipsis; conversation.VerticalAlignment = VerticalAlignment.Center; header.Children.Add(conversation);
         DockPanel.SetDock(header, Dock.Top); body.Children.Add(header);
         var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) }; cost.FontSize = 10; footer.FontSize = 10; footer.TextWrapping = TextWrapping.Wrap; bottom.Children.Add(cost); bottom.Children.Add(footer);
@@ -235,6 +244,11 @@ internal sealed class MonitorWindow : Window
 
     private ScrollViewer CreateDetailsScroller()
     {
+        return CreateScroller(rows);
+    }
+
+    private static ScrollViewer CreateScroller(UIElement content)
+    {
         const string template = @"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
             xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='{x:Type ScrollViewer}'>
             <Grid>
@@ -265,7 +279,7 @@ internal sealed class MonitorWindow : Window
             </Grid>
           </ControlTemplate>";
         return new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = rows,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content,
             Template = (ControlTemplate)XamlReader.Parse(template) };
     }
     private Button Button(string geometry, Action action)
@@ -276,9 +290,9 @@ internal sealed class MonitorWindow : Window
         button.Click += delegate { action(); }; return button;
     }
 
-    private static ControlTemplate FlatTemplate(bool center)
+    private static ControlTemplate FlatTemplate(bool center, Type controlType = null)
     {
-        var template = new ControlTemplate(typeof(Button));
+        var template = new ControlTemplate(controlType ?? typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border)); border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5)); border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
@@ -316,7 +330,9 @@ internal sealed class MonitorWindow : Window
         panel.Background = fill; panel.BorderBrush = line; title.Foreground = ink; effort.Foreground = accent; effortBadge.Background = soft;
         conversation.Foreground = ink; footer.Foreground = muted; cost.Foreground = muted;
         details.BorderBrush = line; details.BorderThickness = detailsBelow ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
-        SetGlyphColor(bolt, accent); foreach (Button button in new[] { dockButton, expandButton, foldButton, restoreButton, refreshButton }) if (button != null) SetGlyphColor(button.Content as FrameworkElement, button == dockButton && docked ? accent : muted);
+        SetGlyphColor(bolt, accent); foreach (Button button in new[] { dockButton, expandButton, foldButton, restoreButton, refreshButton, editButton }) if (button != null) SetGlyphColor(button.Content as FrameworkElement, button == dockButton && docked ? accent : muted);
+        editButton.ToolTip = T("customizeStrip", "Customize strip");
+        AutomationProperties.SetName(editButton, Convert.ToString(editButton.ToolTip));
         dockButton.ToolTip = T(docked ? "detach" : "dockTitlebar", "Dock"); expandButton.ToolTip = T(expanded ? "collapseDetails" : "expandDetails", "Details");
         foldButton.ToolTip = T("foldStrip", "Fold strip"); restoreButton.ToolTip = T("expandStrip", "Expand strip"); refreshButton.ToolTip = T("refresh", "Refresh"); bolt.ToolTip = T("fastMode", "Fast mode enabled");
         AutomationProperties.SetName(dockButton, Convert.ToString(dockButton.ToolTip)); AutomationProperties.SetName(expandButton, Convert.ToString(expandButton.ToolTip)); AutomationProperties.SetName(foldButton, Convert.ToString(foldButton.ToolTip)); AutomationProperties.SetName(restoreButton, Convert.ToString(restoreButton.ToolTip));
@@ -341,7 +357,9 @@ internal sealed class MonitorWindow : Window
         for (int index = 0; index < list.Count; index++) {
             var item = list[index]; var metric = metricItems[index];
             metric.Name.Text = Json.Text(item, "label"); metric.Name.Foreground = muted; metric.Name.Margin = new Thickness(0, 0, metric.Name.Text.Length == 0 ? 0 : 4, 0);
-            metric.Value.Text = Json.Text(item, "value"); metric.Value.Foreground = metric.Kind == "cache" ? accent : ink; metric.Panel.ToolTip = Json.Text(item, "description");
+            metric.Value.Text = Json.Text(item, "value");
+            metric.Value.Foreground = metric.Kind == "cache" || metric.Kind == "turnCache" ? accent : ink;
+            metric.Panel.ToolTip = Json.Text(item, "description");
         }
         AdaptMetrics(); if (expanded) RenderDetails();
     }
@@ -363,7 +381,10 @@ internal sealed class MonitorWindow : Window
         foreach (object item in (items as IEnumerable) ?? new object[0]) {
             if (page != 0) { AddHistoryRow(Json.Map(item), false); continue; }
             var data = Json.Map(item); var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) }); row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 118 });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2.4, GridUnitType.Star) });
+            var tooltip = Json.Text(data, "tooltip");
+            if (tooltip.Length > 0) { row.Background = Brushes.Transparent; row.ToolTip = tooltip; }
             row.Children.Add(new TextBlock { Text = Json.Text(data, "label"), Foreground = muted, TextWrapping = TextWrapping.Wrap });
             var text = new TextBlock { Text = Json.Text(data, "value"), Foreground = ink, TextWrapping = TextWrapping.Wrap }; Grid.SetColumn(text, 1); row.Children.Add(text); rows.Children.Add(row);
         }
@@ -454,6 +475,7 @@ internal sealed class MonitorWindow : Window
     private void ApplyWindow(Dictionary<string, object> data)
     {
         bool wasFolded = folded; folded = Json.Flag(data, "folded"); expanded = Json.Flag(data, "expanded"); docked = Json.Flag(data, "docked"); detailsBelow = Json.Flag(data, "detailsBelow");
+        if (settingsPopup != null && (wasFolded != folded || !Json.Flag(data, "visible"))) settingsPopup.IsOpen = false;
         if (wasFolded != folded) panel.Child = folded ? (UIElement)restoreButton : layout;
         details.Visibility = expanded && !folded ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetRow(strip, detailsBelow ? 0 : 1); Grid.SetRow(details, detailsBelow ? 1 : 0);
@@ -488,6 +510,8 @@ internal sealed class MonitorWindow : Window
         var menu = new ContextMenu();
         Action<string, Action> add = (label, action) => { var item = new MenuItem { Header = label }; item.Click += delegate { action(); }; menu.Items.Add(item); };
         add(T("showStrip", "Show statistics strip"), Reveal);
+        if (HasPreferences) add(T("customizeStrip", "Customize strip"), () =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(EditStrip)));
         add(T("dockTitlebar", "Center in the Codex titlebar"), () => Send("docked", true));
         add(T("refresh", "Refresh"), () => Send("refresh"));
         menu.Items.Add(new Separator()); add(T("quit", "Quit"), () => Send("quit"));

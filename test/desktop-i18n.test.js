@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const test = require('node:test');
-const { messages, resolveLocale, translator } = require('../desktop/i18n');
+const { messages, metricLabels, resolveLocale, translator } = require('../desktop/i18n');
 const { CodexTheme, themeFromConfig } = require('../desktop/theme');
 const { snapshotToViewModel } = require('../desktop/view-model');
 const { summarizeSessionFile } = require('./helpers/session-summary');
@@ -26,6 +26,24 @@ test('translations contain the same messages and preserve interpolation placehol
   assert.equal(translator('zh-CN')('stepNumber', { value: 12 }), '第12步');
   assert.equal(translator('en')('stepNumber', { value: 12 }), 'Step 12');
   assert.equal(translator('zh-TW')('cacheRead'), '快取讀取');
+});
+
+test('strip customization names each metric distinctly in each locale', () => {
+  const expected = ['speed', 'cache', 'turnCache', 'context', 'tokens', 'steps', 'turns', 'tools', 'elapsed',
+    'ttft', 'output', 'cost', 'remaining', 'compactions', 'quota5h', 'quota7d'];
+  for (const locale of Object.keys(messages)) {
+    const labels = metricLabels(locale);
+    assert.deepEqual(Object.keys(labels), expected);
+    assert.equal(new Set(Object.values(labels)).size, expected.length);
+    const t = translator(locale);
+    for (const key of ['customizeStrip', 'restoreDefaults', 'apply', 'cancel', 'moveUp', 'moveDown', 'customHint']) {
+      assert.notEqual(t(key), key);
+    }
+    assert.match(t('enabledCount', { count: 9 }), /9/);
+  }
+  assert.equal(metricLabels('en-GB').cache, 'Session cache hit rate');
+  assert.equal(metricLabels('zh-HK').turnCache, '本輪快取命中率');
+  assert.equal(metricLabels('zh-Hans').quota7d, '每周剩余额度');
 });
 
 test('Codex locale overrides system language and reads only at startup and conversation entry', () => {
@@ -51,7 +69,8 @@ test('localized statistics retain token values, model names, and conversation ti
   const traditional = snapshotToViewModel(snapshot, Date.now(), 'zh-TW');
   assert.equal(english.metrics.find(metric => metric.kind === 'steps').value, 'Step 1');
   assert.equal(chinese.metrics.find(metric => metric.kind === 'steps').value, '第1步');
-  assert.equal(traditional.metrics.find(metric => metric.kind === 'cache').label, '快取');
+  assert.equal(traditional.metrics.find(metric => metric.kind === 'cache').label, '對話快取');
+  assert.equal(traditional.metrics.find(metric => metric.kind === 'turnCache').label, '本輪快取');
   for (const model of [english, chinese, traditional]) {
     assert.equal(model.title, 'GPT-5.4 mini');
     assert.equal(model.conversationTitle, 'My conversation');

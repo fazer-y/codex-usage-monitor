@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,6 +12,82 @@ using System.Windows.Media.Imaging;
 
 internal static class VisualLayoutChecks
 {
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()) {
+            if (child is T) yield return (T)child;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
+    private static void CheckStripEditor(MonitorWindow owner)
+    {
+        var preferences = Json.Decode(Json.Encode(new {
+            items = new[] {
+                new { kind = "quota5h", label = "5h left", enabled = true, defaultEnabled = false },
+                new { kind = "speed", label = "Speed", enabled = false, defaultEnabled = true },
+                new { kind = "cache", label = "Cache", enabled = true, defaultEnabled = true },
+            },
+            defaultOrder = new[] { "speed", "cache", "quota5h" }
+        }));
+        var samples = Json.Decode(Json.Encode(new { speed = "50 token/s", cache = "90%", quota5h = "45%" }));
+        var results = new List<object>();
+        Func<MonitorWindow.StripEditor> open = () => new MonitorWindow.StripEditor(owner, preferences, samples, results.Add);
+        var editor = open();
+        Func<CheckBox[]> toggles = () => Descendants<CheckBox>(editor).ToArray();
+        Func<string, int, Button> button = (name, index) => Descendants<Button>(editor).Where(b => b.Name == name).ElementAt(index);
+        Action<ButtonBase> click = control => {
+            if (!control.IsEnabled) throw new Exception("Unexpected disabled editor control " + control.Name);
+            // A routed Click alone does not perform ToggleButton.OnToggle.
+            var toggle = control as CheckBox;
+            if (toggle != null) toggle.IsChecked = toggle.IsChecked != true;
+            control.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        };
+        Func<string> draft = () => string.Join(",", toggles().Select(t => (string)t.Tag + (t.IsChecked == true ? "+" : "-")));
+        if (draft() != "quota5h+,speed-,cache+" || button("MoveUp", 0).IsEnabled || button("MoveDown", 2).IsEnabled)
+            throw new Exception("Initial strip fields or reorder boundaries changed.");
+        click(toggles()[1]);
+        if (draft() != "quota5h+,speed+,cache+" || !button("Apply", 0).IsEnabled)
+            throw new Exception("Selecting every strip field failed.");
+        foreach (var toggle in toggles()) click(toggle);
+        if (button("Apply", 0).IsEnabled) throw new Exception("Empty strip could be applied.");
+        button("Apply", 0).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        if (results.Count != 0) throw new Exception("Empty strip was committed by a command.");
+        click(toggles()[2]);
+        click(button("MoveUp", 2));
+        click(button("MoveDown", 0));
+        if (draft() != "cache+,quota5h-,speed-" || results.Count != 0)
+            throw new Exception("Reordering lost a selection or committed a draft.");
+        click(button("Apply", 0));
+        var expected = new[] { new { kind = "cache", enabled = true }, new { kind = "quota5h", enabled = false },
+            new { kind = "speed", enabled = false } };
+        if (results.Count != 1 || Json.Encode(results[0]) != Json.Encode(expected))
+            throw new Exception("Apply did not send all strip fields in draft order.");
+
+        editor = open();
+        click(button("Restore", 0));
+        if (draft() != "speed+,cache+,quota5h-" || results.Count != 1)
+            throw new Exception("Restore did not preview the default order and selections.");
+        click(button("Apply", 0));
+        if (results.Count != 2 || !object.Equals(results[1], "default"))
+            throw new Exception("Apply did not commit the restored defaults.");
+
+        editor = open();
+        click(button("Restore", 0));
+        click(toggles()[2]);
+        click(button("Cancel", 0));
+        editor = open();
+        if (results.Count != 3 || results[2] != null || draft() != "quota5h+,speed-,cache+")
+            throw new Exception("Cancel retained a draft or sent preferences.");
+        click(button("Restore", 0));
+        click(button("MoveUp", 1));
+        click(button("Apply", 0));
+        var changed = new[] { new { kind = "cache", enabled = true }, new { kind = "speed", enabled = true },
+            new { kind = "quota5h", enabled = false } };
+        if (results.Count != 4 || Json.Encode(results[3]) != Json.Encode(changed))
+            throw new Exception("Apply discarded an edit made after Restore.");
+    }
+
     private static void CheckModelAlignment(double scale)
     {
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -124,6 +202,7 @@ internal static class VisualLayoutChecks
             CheckHistoryAndWidths();
             foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 }) CheckModelAlignment(scale);
             var window = new MonitorWindow("unused", new string[0]);
+            CheckStripEditor(window);
             var type = typeof(MonitorWindow);
             var panel = (Border)type.GetField("panel", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);
             if (panel.Background.Opacity != 0.88 || window.Opacity != 1) throw new Exception("Strip background transparency changed.");
@@ -156,7 +235,7 @@ internal static class VisualLayoutChecks
             if (scroller.VerticalOffset != 80) throw new Exception("Details scrolling failed.");
             type.GetField("stopping", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(window, true);
             window.Close();
-            Console.WriteLine("Background transparency, icon centering, rotation stability, thin scrollbar, and scrolling passed.");
+            Console.WriteLine("Strip preferences, background transparency, icon centering, rotation stability, thin scrollbar and scrolling passed.");
             return 0;
         } catch (Exception error) {
             Console.Error.WriteLine(error.GetType().Name + ": " + error.Message);
