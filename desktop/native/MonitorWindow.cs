@@ -23,6 +23,7 @@ internal sealed class MonitorWindow : Window
     private const int StripWidth = 550;
     private const int StripHeight = 34;
     private const int StripRowHeight = 30;
+    private const int ModelHeight = 16;
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -38,7 +39,7 @@ internal sealed class MonitorWindow : Window
     private readonly Border panel = new Border();
     private readonly Grid layout = new Grid();
     private readonly Grid strip = new Grid();
-    private readonly StackPanel model = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel model = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = ModelHeight };
     private readonly StackPanel metrics = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel rows = new StackPanel();
@@ -49,6 +50,7 @@ internal sealed class MonitorWindow : Window
     private Dictionary<string, object> history = new Dictionary<string, object>();
     private readonly Border details = new Border();
     private readonly TextBlock title = new TextBlock(), effort = new TextBlock(), conversation = new TextBlock(), footer = new TextBlock(), cost = new TextBlock();
+    private readonly Decorator titleBox;
     private readonly Border effortBadge = new Border();
     private readonly List<Metric> metricItems = new List<Metric>();
     private FrameworkElement bolt, status;
@@ -65,6 +67,7 @@ internal sealed class MonitorWindow : Window
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"); FontSize = 11;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        titleBox = new ModelLabel(title) { Margin = new Thickness(0, 0, 5, 0) };
         SetColors(); BuildControls();
         SourceInitialized += delegate {
             handle = new WindowInteropHelper(this).Handle;
@@ -74,6 +77,7 @@ internal sealed class MonitorWindow : Window
         Activated += delegate { Send("focus", true); };
         Deactivated += delegate { Send("focus", false); };
         SizeChanged += delegate { AdaptMetrics(); };
+        DpiChanged += delegate { Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RefreshStripDpi)); };
         Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
             if (!stopping) { e.Cancel = true; Send("folded", true); }
         };
@@ -164,8 +168,14 @@ internal sealed class MonitorWindow : Window
         model.Children.Add(grip);
         status = new Ellipse { Width = 5, Height = 5, Fill = accent, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center }; model.Children.Add(status);
         title.FontSize = 11; title.MaxWidth = 172; title.TextTrimming = TextTrimming.CharacterEllipsis;
-        title.VerticalAlignment = VerticalAlignment.Center; title.Text = "Waiting for a conversation"; title.Margin = new Thickness(0, 0, 5, 0); model.Children.Add(title);
-        effort.FontSize = 9; effortBadge.CornerRadius = new CornerRadius(4); effortBadge.Padding = new Thickness(4, 1, 4, 1); effortBadge.Child = effort; effortBadge.Visibility = Visibility.Collapsed; model.Children.Add(effortBadge);
+        title.Text = "Waiting for a conversation";
+        model.Children.Add(titleBox);
+        effort.FontSize = 9;
+        effortBadge.CornerRadius = new CornerRadius(4);
+        effortBadge.Padding = new Thickness(4, 0, 4, 0);
+        effortBadge.Child = new ModelLabel(effort);
+        effortBadge.Visibility = Visibility.Collapsed;
+        model.Children.Add(effortBadge);
         bolt = Glyph("M13,2 L4,14 L11,14 L10,22 L20,10 L13,10 Z", accent, 12, 14); bolt.Margin = new Thickness(5, 0, 0, 0); bolt.Visibility = Visibility.Collapsed; model.Children.Add(bolt);
         metrics.HorizontalAlignment = HorizontalAlignment.Center; Grid.SetColumn(metrics, 1);
         dockButton = Button("M16,9 L16,4 L17,3 L7,3 L8,4 L8,9 L5,12 L5,14 L19,14 L19,12 Z M12,14 L12,21", () => Send("docked", !docked));
@@ -391,6 +401,22 @@ internal sealed class MonitorWindow : Window
         if (openDay == label) foreach (object child in (IEnumerable)Json.Get(item, "children")) AddHistoryRow(Json.Map(child), true);
     }
 
+    private void RefreshStripDpi()
+    {
+        // A move between displays can keep the same logical width but change glyph advances.
+        title.InvalidateMeasure();
+        titleBox.InvalidateMeasure();
+        effort.InvalidateMeasure();
+        effortBadge.InvalidateMeasure();
+        bolt.InvalidateMeasure();
+        foreach (var item in metricItems) {
+            item.Name.InvalidateMeasure();
+            item.Value.InvalidateMeasure();
+            item.Panel.InvalidateMeasure();
+        }
+        AdaptMetrics();
+    }
+
     private void AdaptMetrics()
     {
         if (folded) return;
@@ -409,13 +435,13 @@ internal sealed class MonitorWindow : Window
         // Measure each changed child before deciding which metrics fit this frame.
         effort.Measure(limit);
         foreach (FrameworkElement child in model.Children) {
-            if (child == title) continue;
+            if (child == titleBox) continue;
             child.Measure(limit);
             available -= child.DesiredSize.Width;
         }
-        title.MaxWidth = Math.Max(0, Math.Min(172, available - title.Margin.Right));
+        title.MaxWidth = Math.Max(0, Math.Min(172, available - titleBox.Margin.Right));
         title.Measure(limit);
-        double budget = available - title.DesiredSize.Width;
+        double budget = available - title.DesiredSize.Width - titleBox.Margin.Right;
         foreach (var item in metricItems) {
             item.Name.Measure(limit); item.Value.Measure(limit);
             double space = item.Name.DesiredSize.Width + item.Value.DesiredSize.Width
@@ -466,6 +492,23 @@ internal sealed class MonitorWindow : Window
         add(T("refresh", "Refresh"), () => Send("refresh"));
         menu.Items.Add(new Separator()); add(T("quit", "Quit"), () => Send("quit"));
         panel.ContextMenu = menu;
+    }
+
+    private sealed class ModelLabel : Decorator
+    {
+        internal ModelLabel(TextBlock label) { Child = label; }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            // Align the visible capitals with the icon center across font sizes and monitor DPIs.
+            var text = (TextBlock)Child;
+            var face = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
+            double center = text.BaselineOffset - face.CapsHeight * text.FontSize / 2;
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+            double top = Math.Round((size.Height / 2 - center) * scale) / scale;
+            text.Arrange(new Rect(0, top, size.Width, text.DesiredSize.Height));
+            return size;
+        }
     }
 
     private sealed class Metric

@@ -4,10 +4,61 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 internal static class VisualLayoutChecks
 {
+    private static void CheckModelAlignment(double scale)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var w = new MonitorWindow("unused", new string[0]);
+        var type = w.GetType();
+        Func<string, FrameworkElement> field = name => (FrameworkElement)type.GetField(name, flags).GetValue(w);
+        var panel = field("panel");
+        w.Content = null;
+        var root = new Border { Child = panel, Background = Brushes.White, UseLayoutRounding = true, SnapsToDevicePixels = true };
+        TextElement.SetFontFamily(root, w.FontFamily);
+        TextElement.SetFontSize(root, w.FontSize);
+        TextOptions.SetTextFormattingMode(root, TextFormattingMode.Display);
+        panel.Visibility = Visibility.Visible;
+        var snapshot = new { @event = "snapshot", data = new { title = "GPT-6.3 Astra", subtitle = "max", fastMode = true } };
+        type.GetMethod("Receive", flags).Invoke(w, new object[] { Json.Decode(Json.Encode(snapshot)) });
+        var initial = new Size(360, 34);
+        type.GetMethod("FitMetrics", flags).Invoke(w, new object[] { 360.0 });
+        root.Measure(initial); root.Arrange(new Rect(initial)); root.UpdateLayout();
+        VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+        type.GetMethod("RefreshStripDpi", flags).Invoke(w, null);
+        type.GetMethod("FitMetrics", flags).Invoke(w, new object[] { 360.0 });
+        int width = (int)(360 * scale), height = (int)Math.Ceiling(34 * scale);
+        var size = new Size(360, height / scale);
+        root.Measure(size); root.Arrange(new Rect(size)); root.UpdateLayout();
+
+        // Compare painted pixels. Equal element bounds can hide a displaced text baseline.
+        var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(root);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        var badge = field("effortBadge");
+        double middle = (badge.TranslatePoint(new Point(), root).Y + badge.ActualHeight / 2) * scale;
+        foreach (var name in new[] { "title", "effort", "bolt" }) {
+            var control = field(name);
+            int left = (int)Math.Round(control.TranslatePoint(new Point(), root).X * scale);
+            int right = left + (int)Math.Round(control.ActualWidth * scale);
+            int top = height, bottom = -1;
+            for (int y = 4; y < height - 4; y++)
+                for (int x = left; x < right; x++) {
+                    if (pixels[4 * (y * width + x)] >= 170) continue;
+                    top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                }
+            if (bottom < top || Math.Abs((top + bottom + 1) / 2.0 - middle) > 1.1)
+                throw new Exception("Off-center " + name + " at " + scale + "x: " + top + ".." + bottom + ", center " + middle);
+        }
+        type.GetField("stopping", flags).SetValue(w, true);
+        w.Close();
+    }
+
     private static void CheckHistoryAndWidths()
     {
         string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -71,6 +122,7 @@ internal static class VisualLayoutChecks
     {
         try {
             CheckHistoryAndWidths();
+            foreach (var scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 }) CheckModelAlignment(scale);
             var window = new MonitorWindow("unused", new string[0]);
             var type = typeof(MonitorWindow);
             var panel = (Border)type.GetField("panel", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);

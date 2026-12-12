@@ -7,8 +7,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
-test('native layout fits controls, switches history tabs, expands days and keeps icons and scrolling stable', {
-  skip: process.platform !== 'win32', timeout: 30000,
+test('native layout aligns model labels across DPIs, fits counters and keeps history controls stable', {
+  skip: process.platform !== 'win32', timeout: 65000,
 }, t => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-layout-'));
   t.after(() => { assert.match(path.basename(folder), /^cum-layout-/); fs.rmSync(folder, { recursive: true, force: true }); });
@@ -22,7 +22,9 @@ test('native layout fits controls, switches history tabs, expands days and keeps
     ...['desktop/native/NativeLauncher.cs', 'desktop/native/MonitorWindow.cs', 'desktop/native/WindowObserver.cs',
       'test/native/VisualLayoutChecks.cs'].map(name => path.join(root, name)),
   ], { encoding: 'utf8', windowsHide: true, timeout: 15000 });
+  assert.ifError(compiled.error);
   assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
-  const checked = spawnSync(executable, [], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+  const checked = spawnSync(executable, [], { encoding: 'utf8', windowsHide: true, timeout: 45000 });
+  assert.ifError(checked.error);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
 });
