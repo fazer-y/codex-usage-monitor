@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "codex-usage-monitor",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Track live Codex usage and explore history by conversation, date and model.",
   "author": {
     "name": "fazer-y"

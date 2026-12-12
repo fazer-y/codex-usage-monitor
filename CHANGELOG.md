@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.2 - 2026-12-12
+
+- Center the model name, reasoning effort and Fast Mode icon on the same line at different Windows display scales.
+- Remeasure the strip when it moves between monitors with different scale settings.
+
 ## 0.4.1 - 2026-12-12
 
 - Share one local Node.js worker across concurrent Codex plugin clients. Each client keeps its own dashboard and request channel.
