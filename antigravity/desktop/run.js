@@ -1,22 +1,18 @@
 'use strict';
 
-const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 const { createController } = require('./native-main');
 const { SessionStore } = require('../lib/session-store');
+const { HistoryStore } = require('../lib/history');
+const { registerSidebar } = require('./sidebar');
 
-async function startDetails(controller) {
+async function startDetails(controller, history) {
   const { SidecarApp, Response } = await import('sidecar_sdk');
   const app = new SidecarApp();
-  const web = path.join(__dirname, '..', 'web');
-  const html = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
-  const script = fs.readFileSync(path.join(web, 'details.js'), 'utf8');
-  app.page('/', () => new Response(html, { contentType: 'text/html; charset=utf-8' }));
-  app.page('/details.js', () => new Response(script, { contentType: 'application/javascript; charset=utf-8' }));
-  app.api('/api/snapshot', query => controller.details(query?.conversationId), 'GET');
+  registerSidebar(app, Response, { controller, history });
   await app.run();
   return app;
 }
@@ -28,6 +24,7 @@ function run({ sidecar = false } = {}) {
   const child = spawn(exe, [sidecar ? '--sidecar' : '--show'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const input = readline.createInterface({ input: child.stdout });
   let web;
+  let history;
   let ending = false;
   let ready = false;
   const controller = createController({ store: new SessionStore(dataRoot), userData,
@@ -42,6 +39,7 @@ function run({ sidecar = false } = {}) {
       if (web) {
         try { await (await web).close(); } catch {}
       }
+      history?.close();
     },
   });
   child.stdin.on('error', error => { if (error.code !== 'EPIPE') console.error('Native channel: ' + error.code); });
@@ -62,7 +60,8 @@ function run({ sidecar = false } = {}) {
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, controller.close);
   if (sidecar) {
-    web = startDetails(controller);
+    history = new HistoryStore(dataRoot);
+    web = startDetails(controller, history);
     web.catch(error => {
       if (ending) return;
       console.error('Sidebar: ' + error.message);

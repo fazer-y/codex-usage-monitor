@@ -16,9 +16,10 @@ using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
-internal sealed class MonitorWindow : Window
+internal sealed partial class MonitorWindow : Window
 {
     private const int BarWidth = 340;
     private const int BarHeight = 32;
@@ -29,18 +30,18 @@ internal sealed class MonitorWindow : Window
 
     private readonly StreamWriter output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
     private readonly Border panel = new Border { CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Margin = new Thickness(1) };
-    private readonly Grid strip = new Grid { Margin = new Thickness(5, 0, 3, 0), ClipToBounds = true };
+    private readonly DockPanel strip = new DockPanel { Margin = new Thickness(5, 0, 3, 0), ClipToBounds = true };
     private readonly Canvas grip = new Canvas { Width = 7, Height = 13, Margin = new Thickness(0, 0, 4, 0) };
-    private readonly Grid identity = new Grid { VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true };
+    private readonly Grid identity = new Grid { Height = 16, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true };
     private readonly TextBlock model = new TextBlock { FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock effort = new TextBlock { FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border effortBadge = new Border { Margin = new Thickness(5, 0, 3, 0), Padding = new Thickness(4, 1, 4, 1),
-        CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly TextBlock effort = new TextBlock { FontSize = 10 };
+    private readonly Border effortBadge = new Border { Margin = new Thickness(5, 0, 3, 0), Padding = new Thickness(4, 0, 4, 0),
+        CornerRadius = new CornerRadius(4), Visibility = Visibility.Collapsed };
     private readonly Border metricArea = new Border { ClipToBounds = true };
     private readonly StackPanel metrics = new StackPanel { Orientation = Orientation.Horizontal };
     private readonly List<double> metricWidths = new List<double>();
     private readonly Button foldButton, restoreButton;
-    private Brush ink, muted, accent, soft;
+    private Brush surface, line, ink, muted, accent, soft;
     private Dictionary<string, object> labels = new Dictionary<string, object>();
     private Dictionary<string, object> latest;
     private IntPtr handle;
@@ -62,18 +63,19 @@ internal sealed class MonitorWindow : Window
         ShowActivated = false;
         FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
         UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
-        foldButton = Arrow(false, () => Send("folded", true));
-        restoreButton = Arrow(true, () => Send("folded", false));
+        foldButton = IconButton("M8,4 L16,12 L8,20", () => Send("folded", true));
+        restoreButton = IconButton("M16,4 L8,12 L16,20", () => Send("folded", false));
         restoreButton.Width = Double.NaN;
         restoreButton.Height = Double.NaN;
         BuildStrip();
         ApplyTheme(new Dictionary<string, object>());
         SourceInitialized += delegate { handle = new WindowInteropHelper(this).Handle; };
         Loaded += delegate { Start(reveal); };
-        strip.SizeChanged += (sender, args) => identity.MaxWidth = Math.Max(0, args.NewSize.Width - foldButton.Width);
+        strip.SizeChanged += (sender, args) => FitIdentity(args.NewSize.Width);
         metricArea.SizeChanged += (sender, args) => FitMetrics(args.NewSize.Width);
-        DpiChanged += delegate { Render(); };
+        DpiChanged += delegate { Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RefreshStripDpi)); };
         Closing += delegate(object sender, System.ComponentModel.CancelEventArgs e) {
             if (!stopping) { e.Cancel = true; Send("folded", true); }
         };
@@ -106,6 +108,7 @@ internal sealed class MonitorWindow : Window
     {
         if (stopping) return;
         stopping = true;
+        if (settingsPopup != null) settingsPopup.IsOpen = false;
         Close();
     }
 
@@ -117,6 +120,7 @@ internal sealed class MonitorWindow : Window
                 labels = Json.Map(Json.Get(data, "labels"));
                 ApplyTheme(Json.Map(Json.Get(data, "colors")));
                 break;
+            case "preferences": preferences = data; BuildMenu(); break;
             case "snapshot": latest = data; Render(); break;
             case "window": ApplyWindow(data); break;
             case "quit": Stop(); break;
@@ -140,27 +144,24 @@ internal sealed class MonitorWindow : Window
 
     private void BuildStrip()
     {
-        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        strip.ColumnDefinitions.Add(new ColumnDefinition());
-        strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // Reserve the folding handle before measuring a long model on a narrow title bar.
+        DockPanel.SetDock(foldButton, Dock.Right);
+        strip.Children.Add(foldButton);
         identity.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         identity.ColumnDefinitions.Add(new ColumnDefinition());
         identity.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         identity.Children.Add(grip);
-        Grid.SetColumn(model, 1);
-        model.VerticalAlignment = VerticalAlignment.Center;
-        identity.Children.Add(model);
-        effortBadge.Child = effort;
+        var modelLabel = new ModelLabel(model);
+        Grid.SetColumn(modelLabel, 1);
+        identity.Children.Add(modelLabel);
+        effortBadge.Child = new ModelLabel(effort);
         Grid.SetColumn(effortBadge, 2);
         identity.Children.Add(effortBadge);
         strip.Children.Add(identity);
         metrics.HorizontalAlignment = HorizontalAlignment.Center;
         metrics.VerticalAlignment = VerticalAlignment.Center;
         metricArea.Child = metrics;
-        Grid.SetColumn(metricArea, 1);
         strip.Children.Add(metricArea);
-        Grid.SetColumn(foldButton, 2);
-        strip.Children.Add(foldButton);
         panel.Child = strip;
         Content = panel;
         panel.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
@@ -183,26 +184,33 @@ internal sealed class MonitorWindow : Window
         };
     }
 
-    private Button Arrow(bool left, Action action)
+    private static FrameworkElement Glyph(string geometry, Brush brush, double width, double height)
     {
-        var glyph = new System.Windows.Shapes.Path {
-            Data = Geometry.Parse(left ? "M6,1 L1,6 L6,11" : "M1,1 L6,6 L1,11"),
-            StrokeThickness = 1.3, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            StrokeLineJoin = PenLineJoin.Round, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var button = new Button { Width = 22, Height = 24, Background = Brushes.Transparent, BorderThickness = new Thickness(), Content = glyph };
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+        var canvas = new Canvas { Width = 24, Height = 24 };
+        canvas.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(geometry), Stroke = brush, StrokeThickness = 1.6,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        return new Viewbox { Width = width, Height = height, Stretch = Stretch.Uniform, Child = canvas,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    private Button IconButton(string geometry, Action action)
+    {
+        var button = new Button { Width = 22, Height = 24, Padding = new Thickness(2), BorderThickness = new Thickness(), Background = Brushes.Transparent, Content = Glyph(geometry, muted, 14, 14) };
+        button.Template = FlatTemplate(true);
+        button.MouseEnter += delegate { button.Background = soft; }; button.MouseLeave += delegate { button.Background = Brushes.Transparent; };
+        button.Click += delegate { action(); }; return button;
+    }
+
+    private static ControlTemplate FlatTemplate(bool center, Type controlType = null)
+    {
+        var template = new ControlTemplate(controlType ?? typeof(Button));
+        var border = new FrameworkElementFactory(typeof(Border)); border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        content.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(content);
-        button.Template = new ControlTemplate(typeof(Button)) { VisualTree = border };
-        button.Click += delegate { action(); };
-        button.MouseEnter += delegate { button.Background = soft; };
-        button.MouseLeave += delegate { button.Background = Brushes.Transparent; };
-        return button;
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, center ? HorizontalAlignment.Center : HorizontalAlignment.Stretch);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter); template.VisualTree = border;
+        return template;
     }
 
     private static Brush Color(Dictionary<string, object> colors, string name, string fallback)
@@ -212,10 +220,12 @@ internal sealed class MonitorWindow : Window
 
     private void ApplyTheme(Dictionary<string, object> colors)
     {
-        var surface = Color(colors, "surface", "#f8f9fc").Clone();
-        surface.Opacity = 0.89;
-        panel.Background = surface;
-        panel.BorderBrush = Color(colors, "line", "#dce1ea");
+        surface = Color(colors, "surface", "#f8f9fc");
+        line = Color(colors, "line", "#dce1ea");
+        var fill = surface.Clone();
+        fill.Opacity = 0.89;
+        panel.Background = fill;
+        panel.BorderBrush = line;
         ink = Color(colors, "text", "#21242b");
         muted = Color(colors, "muted", "#525b6b");
         accent = Color(colors, "accentText", "#3459ac");
@@ -230,8 +240,10 @@ internal sealed class MonitorWindow : Window
             Canvas.SetTop(dot, y);
             grip.Children.Add(dot);
         }
-        ((System.Windows.Shapes.Path)foldButton.Content).Stroke = muted;
-        ((System.Windows.Shapes.Path)restoreButton.Content).Stroke = muted;
+        foreach (var button in new[] { foldButton, restoreButton }) {
+            var canvas = (Canvas)((Viewbox)button.Content).Child;
+            ((System.Windows.Shapes.Path)canvas.Children[0]).Stroke = muted;
+        }
         foldButton.ToolTip = T("foldStrip", "Collapse bar");
         restoreButton.ToolTip = T("expandStrip", "Restore bar");
         AutomationProperties.SetName(foldButton, Convert.ToString(foldButton.ToolTip));
@@ -251,6 +263,8 @@ internal sealed class MonitorWindow : Window
             menu.Items.Add(item);
         };
         add(T("showStrip", "Show usage bar"), Reveal);
+        if (HasPreferences) add(T("customizeStrip", "Customize usage bar"), () =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(EditStrip)));
         add(T("dockTitlebar", "Center in the Antigravity title bar"), () => Send("docked", true));
         if (docked) add(T("detach", "Detach"), () => Send("docked", false));
         add(T("refresh", "Refresh"), () => Send("refresh"));
@@ -265,24 +279,39 @@ internal sealed class MonitorWindow : Window
         model.Text = Json.Text(latest, "title");
         model.ToolTip = model.Text;
         effort.Text = Json.Text(latest, "effort");
-        effortBadge.Visibility = effort.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FitIdentity(strip.ActualWidth > 0 ? strip.ActualWidth : BarWidth);
         metrics.Children.Clear();
         metricWidths.Clear();
         var measure = new Size(Double.PositiveInfinity, BarHeight);
         var values = Json.Get(latest, "metrics") as IEnumerable;
         foreach (var item in (values ?? new object[0]).Cast<object>().Select(Json.Map)) {
-            var metric = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(7, 0, 7, 0),
+            var metric = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 0),
                 ToolTip = Json.Text(item, "description") };
             string label = Json.Text(item, "label");
-            if (label.Length > 0) metric.Children.Add(new TextBlock { Text = label, FontSize = 11, Foreground = muted,
+            if (label.Length > 0) metric.Children.Add(new TextBlock { Text = label, FontSize = 10.5, Foreground = muted,
                 Margin = new Thickness(0, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center });
+            string kind = Json.Text(item, "kind");
             metric.Children.Add(new TextBlock { Text = Json.Text(item, "value"), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                Foreground = Json.Text(item, "kind") == "cache" ? accent : ink, VerticalAlignment = VerticalAlignment.Center });
+                Foreground = kind == "cache" || kind == "turnCache" ? accent : ink, VerticalAlignment = VerticalAlignment.Center });
             metrics.Children.Add(metric);
             metric.Measure(measure);
             metricWidths.Add(metric.DesiredSize.Width);
         }
         FitMetrics(metricArea.ActualWidth);
+    }
+
+    private void FitIdentity(double width)
+    {
+        effortBadge.Visibility = width - foldButton.Width >= 100 && effort.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RefreshStripDpi()
+    {
+        // Moving between displays can change glyph widths without changing the logical window size.
+        model.InvalidateMeasure();
+        effort.InvalidateMeasure();
+        identity.InvalidateMeasure();
+        Render();
     }
 
     private void FitMetrics(double remaining)
@@ -302,7 +331,8 @@ internal sealed class MonitorWindow : Window
         bool wasDocked = docked;
         folded = Json.Flag(data, "folded");
         docked = Json.Flag(data, "docked");
-        panel.Child = folded ? (UIElement)restoreButton : strip;
+        if (settingsPopup != null && (wasFolded != folded || !Json.Flag(data, "visible"))) settingsPopup.IsOpen = false;
+        if (wasFolded != folded) panel.Child = folded ? (UIElement)restoreButton : strip;
         if (!dragging) {
             var bounds = Json.Map(Json.Get(data, "bounds"));
             SetWindowPos(handle, Json.Flag(data, "topmost") ? new IntPtr(-1) : new IntPtr(-2),
@@ -313,5 +343,24 @@ internal sealed class MonitorWindow : Window
         else if (IsVisible && !dragging) Hide();
         if (wasDocked != docked) BuildMenu();
         if (wasFolded && !folded) Render();
+    }
+
+    private sealed class ModelLabel : Decorator
+    {
+        internal ModelLabel(TextBlock label) { Child = label; }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            // Center the painted glyphs, including descenders such as the g in High.
+            var text = (TextBlock)Child;
+            var face = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+            var glyphs = new FormattedText(text.Text, CultureInfo.CurrentUICulture, text.FlowDirection, face,
+                text.FontSize, text.Foreground, null, TextFormattingMode.Display, scale);
+            double center = text.BaselineOffset - glyphs.Baseline + glyphs.Height + glyphs.OverhangAfter - glyphs.Extent / 2;
+            double top = Math.Round((size.Height / 2 - center) * scale) / scale;
+            text.Arrange(new Rect(0, top, size.Width, text.DesiredSize.Height));
+            return size;
+        }
     }
 }

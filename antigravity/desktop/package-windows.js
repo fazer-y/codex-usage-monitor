@@ -5,7 +5,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { buildNative, compile } = require('./build-native');
-const { runtimeFiles } = require('./install-plugin');
+const { runtimeFiles, dashboardFiles } = require('./install-plugin');
 
 const root = path.join(__dirname, '..');
 const dist = path.join(root, 'dist');
@@ -17,7 +17,7 @@ const work = fs.mkdtempSync(path.join(dist, '.package-'));
 try {
   const archive = path.join(work, 'payload.zip');
   const zip = spawnSync('tar.exe', ['-a', '-cf', archive, '-C', root,
-    ...runtimeFiles, 'desktop/install-plugin.js', 'plugin/plugin.json'],
+    ...runtimeFiles, 'desktop/install-plugin.js', 'plugin/plugin.json', '-C', path.dirname(root), ...dashboardFiles],
   { stdio: 'inherit', windowsHide: true });
   if (zip.error) throw zip.error;
   if (zip.status !== 0) throw new Error('Could not package the installer payload.');

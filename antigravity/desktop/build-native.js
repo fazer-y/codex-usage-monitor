@@ -29,7 +29,7 @@ function buildNative() {
   compile(executable, ['/target:winexe', '/main:NativeLauncher', '/win32manifest:' + path.join(native, 'monitor.manifest'),
     ...['PresentationFramework.dll', 'PresentationCore.dll', 'WindowsBase.dll'].map(name => '/r:' + path.join(wpf, name)),
     '/r:System.Xaml.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll'],
-  ['NativeLauncher.cs', 'MonitorWindow.cs']);
+  ['NativeLauncher.cs', 'MonitorWindow.cs', 'StripEditor.cs']);
   return executable;
 }
 

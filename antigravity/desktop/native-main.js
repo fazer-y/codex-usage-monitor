@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { observeAntigravityWindow } = require('./window-observer');
 const { presentation } = require('./presentation');
+const { parseStripMetrics, stripPreferences, stripSnapshot } = require('./strip-preferences');
 const { dockBounds, snapPlacement, foldedBounds, titlebarSpace,
   DEFAULT_PLACEMENT, STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT } = require('./docking');
 
@@ -26,6 +27,7 @@ function createController({ store, userData, send, exit, observe = observeAntigr
   const saved = readJson(file) || {};
   let docked = saved.docked !== false;
   let folded = saved.folded === true;
+  let stripMetrics = parseStripMetrics(saved.stripMetrics) || parseStripMetrics('default');
   let placement = ['top', 'bottom', 'left', 'right'].includes(saved.placement?.edge)
     && Number.isFinite(saved.placement.offset) ? saved.placement : { ...DEFAULT_PLACEMENT };
   let anchor = ['x', 'y'].every(key => Number.isFinite(saved.anchor?.[key]))
@@ -38,6 +40,7 @@ function createController({ store, userData, send, exit, observe = observeAntigr
   let closeTimer = null;
   let closed = false;
   let view;
+  let latestBar;
   let lastCaption = '';
   let loggedError = null;
   const previous = new Map();
@@ -53,6 +56,11 @@ function createController({ store, userData, send, exit, observe = observeAntigr
     const surface = readJson(appSettings)?.hubSurfaceBackgroundColor;
     view = presentation(native.locale, native.systemDark, surface);
     publish('theme', view.theme);
+  }
+
+  function sendBar(session, error) {
+    latestBar = view.snapshot(session, error).bar;
+    publish('snapshot', stripSnapshot(latestBar, stripMetrics));
   }
 
   function layout() {
@@ -88,7 +96,7 @@ function createController({ store, userData, send, exit, observe = observeAntigr
     try {
       fs.mkdirSync(userData, { recursive: true });
       const temp = file + '.tmp';
-      fs.writeFileSync(temp, JSON.stringify({ docked, folded, placement, anchor }) + '\n');
+      fs.writeFileSync(temp, JSON.stringify({ docked, folded, placement, anchor, stripMetrics }) + '\n');
       fs.renameSync(temp, file);
     } catch (error) { console.error('Window preferences: ' + error.code); }
   }
@@ -104,14 +112,14 @@ function createController({ store, userData, send, exit, observe = observeAntigr
     try {
       const session = store.read(host.title);
       if (session) lastCaption = host.title;
-      publish('snapshot', view.snapshot(session).bar);
+      sendBar(session);
       loggedError = null;
     } catch (error) {
       const code = error.code || error.name;
       if (code !== loggedError) console.error('Usage refresh: ' + code);
       loggedError = code;
       // Wait for the writer to release transient SQLite locks.
-      if (error.errcode !== 5 && error.errcode !== 6) publish('snapshot', view.snapshot(null, true).bar);
+      if (error.errcode !== 5 && error.errcode !== 6) sendBar(null, true);
     }
     poll = setTimeout(refresh, READ_INTERVAL);
   }
@@ -143,12 +151,22 @@ function createController({ store, userData, send, exit, observe = observeAntigr
       native = data;
       if (native.reveal) folded = false;
       updateTheme();
+      publish('preferences', stripPreferences(stripMetrics, native.locale));
       layout();
       observer = observe(updateHost, error => { console.error('Window observer: ' + error.message); close(); });
       return;
     }
     if (!native) return;
     if (method === 'quit') { close(); return; }
+    if (method === 'preferences') {
+      const next = parseStripMetrics(value);
+      if (!next || JSON.stringify(next) === JSON.stringify(stripMetrics)) return;
+      stripMetrics = next;
+      save();
+      publish('preferences', stripPreferences(stripMetrics, native.locale));
+      if (latestBar) publish('snapshot', stripSnapshot(latestBar, stripMetrics));
+      return;
+    }
     if (method === 'show') folded = false;
     if (method === 'refresh') {
       updateTheme();
@@ -183,15 +201,17 @@ function createController({ store, userData, send, exit, observe = observeAntigr
 
   function details(id) {
     const ui = view || presentation('en', false);
+    function describe(session, error) {
+      return { ...ui.snapshot(session, error).details, conversationId: session ? store.current ?? null : null };
+    }
     try {
-      const current = id ? store.readId(id) : null;
-      if (current) return ui.snapshot(current).details;
+      if (id !== undefined) return describe(typeof id === 'string' && id ? store.readId(id) : null);
       const byCaption = host?.found && !DETAILS_CAPTION.test(host.title) ? store.read(host.title) : null;
       if (byCaption) lastCaption = host.title;
       const session = byCaption || (lastCaption ? store.read(lastCaption) : null);
-      return ui.snapshot(session).details;
+      return describe(session);
     } catch {
-      return ui.snapshot(null, true).details;
+      return describe(null, true);
     }
   }
 

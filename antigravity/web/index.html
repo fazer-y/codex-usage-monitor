@@ -1,40 +1,90 @@
 <!doctype html>
 <html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Usage Monitor</title>
-<style>
-  :root { color-scheme: light; font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
-  body { margin: 0; background: #fafbfc; color: #21242b; }
-  body.dark { color-scheme: dark; background: #1d2026; color: #f0f1f6; }
-  main { width: min(100% - 40px, 1040px); margin: 32px auto; }
-  header { margin-bottom: 24px; }
-  h1 { margin: 0 0 5px; font-size: 22px; font-weight: 650; }
-  h2 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
-  p { margin: 0; }
-  #conversation { font-weight: 550; overflow-wrap: anywhere; }
-  #model { margin-top: 3px; }
-  #groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 12px; align-items: start; }
-  section { padding: 14px; border: 1px solid #e1e5ed; background: #fff; border-radius: 9px; }
-  .dark section { border-color: #383d48; background: #252830; }
-  dl { margin: 0; }
-  dl div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid #edf0f5; }
-  .dark dl div { border-color: #383d48; }
-  dt, #model, #status { color: #5c6576; }
-  .dark dt, .dark #model, .dark #status { color: #b0b8c6; }
-  dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-  @media (max-width: 500px) { main { width: calc(100% - 24px); margin: 16px auto; } }
-</style>
-<script src="/preload.js"></script>
-<script defer src="/details.js"></script>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Usage Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/preload.js"></script>
+  <script src="/details.js" defer></script>
+</head>
 <body>
   <main>
-    <header>
-      <h1 id="conversation">Usage Monitor</h1>
-      <p id="model" hidden></p>
+    <header class="row between">
+      <div class="row">
+        <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+          <rect width="36" height="36" rx="12" fill="var(--brand)"/>
+          <path d="M7 22l6-10 6 12 5-9 5 7" stroke="#fff" fill="none" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div><h1>Usage Monitor</h1><div id="stamp" class="sub">Antigravity</div></div>
+      </div>
+      <div class="row">
+        <button id="refresh" class="icon" data-hint="refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg></button>
+        <button id="export" class="primary" disabled hidden data-hint="export"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span data-text="export"></span></button>
+      </div>
     </header>
-    <p id="status" role="status">Loading usage…</p>
-    <div id="groups"></div>
+    <nav id="mode" class="tabs row"></nav>
+    <progress hidden></progress>
+    <div id="status" role="status"></div>
+    <div id="live" hidden>
+      <section class="hero">
+        <div id="model" class="row wrap"></div>
+        <h2 id="conversation"></h2>
+        <div id="quick" class="cards"></div>
+        <button id="inspect" class="link"><span data-text="inspect"></span><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      </section>
+      <div id="groups"></div>
+    </div>
+    <div id="history" hidden>
+      <div class="row wrap between filters">
+        <div class="row wrap" id="filters">
+          <button id="chats" aria-haspopup="dialog"></button>
+          <button id="projects" aria-haspopup="dialog"></button>
+          <button id="models" aria-haspopup="dialog"></button>
+          <label class="row" id="group-label"><input id="merge" type="checkbox"><span data-text="merge"></span></label>
+          <button class="link" id="reset" data-text="reset" hidden></button>
+        </div>
+        <div class="row segment" id="period"></div>
+      </div>
+      <div id="range" class="row wrap" hidden><input id="from" type="date" data-hint="from"><span>–</span><input id="to" type="date" data-hint="to"></div>
+      <div class="cards" id="cards"></div>
+      <div class="charts">
+        <section class="trend">
+          <div class="row wrap between">
+            <div class="row tabs" id="view"></div>
+            <select id="measure" data-hint="measure"></select>
+          </div>
+          <div id="graph"></div>
+          <div id="legend" class="row wrap"></div>
+        </section>
+        <section class="mix">
+          <div class="row between"><h2 data-text="mix"></h2><span class="sub" data-text="tokens"></span></div>
+          <div id="shares"></div>
+        </section>
+      </div>
+      <section class="details">
+        <div class="row between wrap toolbar">
+          <div class="row tabs" id="tab"></div>
+          <div class="row actions">
+            <div class="row segment" id="columns"></div>
+            <input type="search" id="search" data-hint="search">
+          </div>
+        </div>
+        <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+        <footer class="row between"><span class="sub" id="rows"></span><div class="row">
+          <button class="icon" id="prev" data-hint="prev"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+          <span id="pages"></span>
+          <button class="icon" id="next" data-hint="next"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+        </div></footer>
+      </section>
+    </div>
   </main>
+  <dialog aria-labelledby="picker-title">
+    <h2 id="picker-title"></h2>
+    <input type="search" id="find" autofocus data-hint="search">
+    <div id="options"></div>
+    <div class="row between"><button id="clear" class="link" data-text="all"></button><button id="apply" class="primary"></button></div>
+  </dialog>
+  <div id="tip" hidden></div>
 </body>
 </html>
