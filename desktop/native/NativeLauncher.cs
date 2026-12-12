@@ -78,15 +78,28 @@ internal static class NativeLauncher
         string name = Path.GetFileNameWithoutExtension(target);
         foreach (var process in Process.GetProcessesByName(name)) {
             using (process) try {
-                if (!String.Equals(process.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase)) continue;
+                // Some Windows temp directories are passed to the child using their short name.
+                var image = Path.GetFullPath(process.MainModule.FileName);
+                if (!String.Equals(image, target, StringComparison.OrdinalIgnoreCase)) continue;
                 if (process.WaitForExit(graceMs)) continue;
                 process.Kill();
                 if (!process.WaitForExit(5000)) throw new IOException("Timed out stopping " + name + ".");
             } catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { /* Another user's process may be inaccessible. */ }
         }
-        // Fail before setup replaces any files if this exact binary remains locked.
-        using (File.Open(target, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+        // A signalled process handle can precede release of its executable image.
+        // Confirm the binary is replaceable before setup copies any files.
+        var timer = Stopwatch.StartNew();
+        for (;;) {
+            try {
+                using (File.Open(target, FileMode.Open, FileAccess.Write, FileShare.None)) { }
+                return;
+            } catch (IOException error) {
+                int code = error.HResult & 0xffff;
+                if ((code != 32 && code != 33) || timer.ElapsedMilliseconds >= 3000) throw;
+                Thread.Sleep(75);
+            }
+        }
     }
 
     private static async Task Pump(Stream source, Stream target)
