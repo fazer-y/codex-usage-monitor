@@ -2,7 +2,7 @@
 
 [Download for Windows x64](https://github.com/fazer-y/codex-usage-monitor/releases/latest/download/codex-usage-monitor-setup-windows-x64.exe) · [Release notes](https://github.com/fazer-y/codex-usage-monitor/releases/latest) · [简体中文](README.zh-CN.md)
 
-See token speed, cache hits and context usage in the Codex title bar. Open the sidebar dashboard to compare conversations, dates and models.
+Track generation speed, cache hits and context usage in the Codex title bar. Compare usage and performance across projects, conversations, dates and models in the sidebar.
 
 ![Live strip showing the model, reasoning effort, speed, cache hits and context usage](docs/assets/strip-en.png)
 
@@ -27,9 +27,10 @@ Install Codex Usage Monitor on Windows from https://github.com/fazer-y/codex-usa
 
 ![Usage dashboard with token trends, model shares and a conversation breakdown using sample data](docs/assets/dashboard-en.png)
 
-- **Compare conversations.** Choose one or more chats and a date range. Switch between **Conversations**, **Dates** and **Models** to regroup the same selection.
-- **Find a spike.** Click a bar to narrow the date range, then select a model to see which conversations used it. Hover over a rounded count for the exact value.
-- **Export a report.** **Export CSV** saves the filtered rows by conversation, date and model.
+- **Compare projects.** Select projects, conversations and models together. Click a project in the table to see its conversations. **Group subagents** includes their usage in the parent chat and project.
+- **Find a spike.** Click a bar in **Trends** or a day in the [calendar](docs/assets/calendar-en.png) to narrow the report. Hover over any rounded count for the exact value.
+- **Compare models.** Open [Performance](docs/assets/performance-en.png) to compare generation speed, time to first token and time spent running tools. The table shows how many samples contributed.
+- **Export a report.** **Export CSV** saves filtered usage and timing data by conversation, date and model, including each subagent’s contribution.
 
 ## Use the live strip
 
@@ -37,6 +38,8 @@ The strip starts with Codex and follows the active conversation. Wider windows s
 
 | Action | Control |
 | --- | --- |
+| Choose which counters appear | Right-click → [Customize strip](docs/assets/editor-en.png). Select from 16 counters, move your priorities to the top and click **Apply**. |
+| Check quota and context | Expand the strip. **Overview** shows remaining quota, local reset times, available context and the last compaction. |
 | Review the current chat across models and days | Expand the strip and choose **Models** or **Dates**. Select a day for its model breakdown. |
 | Move the strip | Drag the grip. Use the pin to attach or detach it. |
 | Make room in the title bar | Click the right arrow to fold the strip. Click the left arrow or use the Start menu shortcut to restore it. |
@@ -44,11 +47,13 @@ The strip starts with Codex and follows the active conversation. Wider windows s
 
 ## How usage is counted
 
-The monitor reads local Codex logs, including chats from before installation. Dates use your local time zone. Subagents appear as separate conversations. Forks count new requests from the point where they branch.
+The monitor reads local Codex logs, including chats from before installation. Dates use your local time zone. Projects follow the conversation’s working directory. Subagents appear separately by default. Forks count new requests from the point where they branch.
 
 - **Steps** count model requests in the current turn.
 - **Speed** estimates output tokens per second, including reasoning tokens and excluding tool waits.
-- **Cache hit rate** is the share of input tokens read from cache.
+- **Cache hit rate** is the share of input tokens read from cache, calculated separately for the current turn and the whole conversation.
+- **Quota** uses the latest five-hour and weekly limits recorded in the selected chat. Hover for the observation time. A dash means the log lacks a value or reset time.
+- **Context** updates after a request. After compaction, the strip waits for the next usage record to show the remaining tokens.
 - **API equivalent** estimates what the same requests would cost at [Standard API rates](docs/PRICING.md). Cached input is priced separately. A **≥** marks a partial estimate.
 
 ## Troubleshooting
