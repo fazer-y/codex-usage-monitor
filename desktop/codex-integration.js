@@ -23,6 +23,7 @@ function findCodexCli({ run = spawnSync, exists = fs.existsSync, env = process.e
 }
 
 function installIntegration({ monitorExecutable = process.env.CODEX_USAGE_MONITOR_EXECUTABLE || process.execPath,
+  codexHome = process.env.CODEX_HOME,
   userData = process.env.CODEX_USAGE_MONITOR_USER_DATA
     || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Codex Usage Monitor'),
   codexCli, run = spawnSync } = {}) {
@@ -41,7 +42,8 @@ function installIntegration({ monitorExecutable = process.env.CODEX_USAGE_MONITO
   write(path.join(plugin, '.codex-plugin', 'plugin.json'), compatibility);
   write(path.join(plugin, 'mcp.json'), { $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { usage: {
     type: 'stdio', command: path.basename(monitorExecutable), args: ['--mcp'],
-    env: { PATH: root + path.delimiter + (process.env.PATH || '') },
+    env: { PATH: root + path.delimiter + (process.env.PATH || ''),
+      ...(codexHome ? { CODEX_HOME: path.resolve(codexHome) } : {}) },
   } } });
   write(path.join(integration, '.agents', 'plugins', 'marketplace.json'), {
     name: 'codex-usage-monitor-local', plugins: [{ name: manifest.name,

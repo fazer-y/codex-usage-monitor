@@ -22,7 +22,7 @@ test('Codex registration creates a small plugin that reuses installed binaries',
   fs.mkdirSync(userData);
   fs.writeFileSync(path.join(userData, 'window-state.json'), '{"folded":true}');
   const calls = [];
-  const options = { monitorExecutable: executable, userData, codexCli: 'codex.exe',
+  const options = { monitorExecutable: executable, userData, codexHome: path.join(folder, 'Custom Codex'), codexCli: 'codex.exe',
     run: (command, args) => { calls.push({ command, args }); return { status: 0 }; } };
   const result = installIntegration(options);
   assert.equal(result.plugin, 'codex-usage-monitor@codex-usage-monitor-local');
@@ -35,6 +35,7 @@ test('Codex registration creates a small plugin that reuses installed binaries',
   assert.equal(config.mcpServers.usage.command, path.basename(executable));
   assert.ok(config.mcpServers.usage.env.PATH.startsWith(installed + path.delimiter));
   assert.equal(config.mcpServers.usage.env?.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(config.mcpServers.usage.env.CODEX_HOME, options.codexHome);
   assert.deepEqual(config.mcpServers.usage.args, ['--mcp']);
   assert.deepEqual(fs.readdirSync(path.join(result.root, 'plugin')).sort(), ['.codex-plugin', 'mcp.json', 'plugin.json']);
   installIntegration(options);

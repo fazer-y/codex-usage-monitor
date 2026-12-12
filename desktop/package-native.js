@@ -21,6 +21,7 @@ function stage(destination) {
   for (const name of ['native/bin/window-observer.exe'])
     copy(path.join(__dirname, name), path.join(resolved, 'app/desktop', name));
   fs.cpSync(path.join(root, 'lib'), path.join(resolved, 'app/lib'), { recursive: true });
+  fs.cpSync(path.join(root, 'desktop/dashboard'), path.join(resolved, 'app/desktop/dashboard'), { recursive: true });
   const pkg = require('../package.json');
   fs.writeFileSync(path.join(resolved, 'app/package.json'), JSON.stringify({ name: pkg.name, version: pkg.version, type: 'commonjs' }));
   const lock = require('../package-lock.json');

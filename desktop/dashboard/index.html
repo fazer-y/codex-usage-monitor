@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Usage Monitor</title>
+  <style>/* CSS */</style>
+</head>
+<body>
+  <main>
+    <header class="row top">
+      <div class="row brand">
+        <svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="13" fill="var(--brand)"/>
+          <path d="M10.5 26.5V21M17 26.5V13.5M23.5 26.5V17.5M30 26.5V9.5" stroke="white" stroke-width="3.2" stroke-linecap="round"/>
+        </svg>
+        <div><h1 data-text="heading"></h1><div id="scope" class="muted"></div></div>
+      </div>
+      <div class="row right"><span id="live" role="status"></span>
+        <button id="refresh" class="icon"></button>
+        <button id="export" disabled></button>
+      </div>
+    </header>
+    <div id="progress" hidden><i></i></div>
+    <div id="warn" role="alert" hidden></div>
+    <div class="row filters">
+      <div class="row filter-set">
+        <button id="ids" aria-haspopup="true" aria-expanded="false"></button>
+        <button id="models" aria-haspopup="true" aria-expanded="false"></button>
+        <div class="select"><select id="kind"></select></div>
+        <button id="reset" class="subtle" hidden></button>
+      </div>
+      <div class="row segmented" id="period"></div>
+    </div>
+    <div class="row dates" id="custom" hidden><input type="date" id="from"><span>–</span><input type="date" id="to"></div>
+    <div class="cards" id="cards"></div>
+    <div class="charts">
+      <section class="trend"><div class="row section-title"><h2 data-text="trend"></h2><div id="measure" class="row segmented"></div></div>
+        <div id="graph"></div>
+        <div id="legend" class="row"></div>
+      </section>
+      <section class="mix"><div class="row section-title"><h2 data-text="mix"></h2><span class="muted" id="mix-unit"></span></div>
+        <div class="mix-body"><div id="ring"></div><div id="shares"></div></div>
+      </section>
+    </div>
+    <section class="details">
+      <div class="row section-title"><div class="row tabs" id="tab"></div><label class="search"><input type="search" id="search"></label></div>
+      <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+      <div class="row pagination"><div id="rows-info"></div><div class="row"><button class="icon" id="prev"></button><span id="page"></span><button class="icon" id="next"></button></div></div>
+    </section>
+    <footer class="row"><span id="source"></span><span id="basis"></span></footer>
+  </main>
+  <div id="chooser" hidden>
+    <label class="search"><input type="search" id="find"></label>
+    <div id="choices"></div>
+    <div class="row" id="choose-actions"><button class="subtle" id="all" data-text="all"></button><button class="primary" id="apply" data-text="apply"></button></div>
+  </div>
+  <div id="tooltip" hidden></div>
+  <script>/* APP */</script>
+</body>
+</html>
