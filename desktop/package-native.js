@@ -4,6 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+const pkg = require('../package.json');
+
+function installedReadme(text) {
+  // Keep screenshots and guides on the matching release tag, outside the installer.
+  const repo = pkg.homepage.split('#')[0];
+  return text.replace(/\]\((docs\/|antigravity\/|CONTRIBUTING\.md)([^)]*)\)/g,
+    (_, prefix, rest) => '](' + repo + '/blob/v' + pkg.version + '/' + prefix + rest
+      + (rest.endsWith('.png') ? '?raw=true' : '') + ')');
+}
 
 function stage(destination) {
   const resolved = path.resolve(destination);
@@ -14,7 +23,9 @@ function stage(destination) {
     fs.copyFileSync(source, target);
   }
   copy(path.join(__dirname, 'native/bin/Codex Usage Monitor.exe'), path.join(resolved, 'Codex Usage Monitor.exe'));
-  for (const name of ['README.md', 'README.zh-CN.md', 'LICENSE', 'plugin.json', 'mcp.json', '.codex-plugin/plugin.json'])
+  for (const name of ['README.md', 'README.zh-CN.md'])
+    fs.writeFileSync(path.join(resolved, name), installedReadme(fs.readFileSync(path.join(root, name), 'utf8')));
+  for (const name of ['LICENSE', 'plugin.json', 'mcp.json', '.codex-plugin/plugin.json'])
     copy(path.join(root, name), path.join(resolved, name));
   for (const name of fs.readdirSync(__dirname).filter(name => name.endsWith('.js') && !['build-native.js', 'package-native.js', 'launch-native.js'].includes(name)))
     copy(path.join(__dirname, name), path.join(resolved, 'app/desktop', name));
@@ -22,7 +33,6 @@ function stage(destination) {
     copy(path.join(__dirname, name), path.join(resolved, 'app/desktop', name));
   fs.cpSync(path.join(root, 'lib'), path.join(resolved, 'app/lib'), { recursive: true });
   fs.cpSync(path.join(root, 'desktop/dashboard'), path.join(resolved, 'app/desktop/dashboard'), { recursive: true });
-  const pkg = require('../package.json');
   fs.writeFileSync(path.join(resolved, 'app/package.json'), JSON.stringify({ name: pkg.name, version: pkg.version, type: 'commonjs' }));
   const lock = require('../package-lock.json');
   for (const [name, value] of Object.entries(lock.packages)) {
@@ -62,4 +72,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { stage, findNsis };
+module.exports = { stage, findNsis, installedReadme };
