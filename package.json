@@ -1,6 +1,6 @@
 {
   "name": "codex-usage-monitor",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Live Codex statistics and a sidebar usage dashboard for Windows",
   "main": "desktop/native-main.js",
   "type": "commonjs",

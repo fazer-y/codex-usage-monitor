@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 - 2026-12-12
+
+- Share one local Node.js worker across concurrent Codex plugin clients. Each client keeps its own dashboard and request channel.
+- Prefer the Codex desktop CLI during setup and detect compatible Node.js runtimes in Windows app packages and standard install folders.
+- Recognize unpackaged Codex desktop windows and keep the uninstaller available if plugin registration fails.
+- Add English and Chinese screenshots, installation instructions and usage examples.
+
 ## 0.4.0 - 2026-12-12
 
 - Open the Usage Monitor dashboard from the Codex sidebar. Filter by conversation, model, chat type and date, inspect charts and export CSV.
