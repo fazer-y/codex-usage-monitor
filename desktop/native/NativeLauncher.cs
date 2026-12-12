@@ -27,15 +27,11 @@ internal static class NativeLauncher
         bool cli = args.Contains("--mcp") || args.Contains("--setup") || args.Contains("--remove") || args.Contains("--check-runtime") || args.Contains("--stop-installed");
         try {
             if (args.Contains("--stop-installed")) {
-                int index = Array.IndexOf(args, "--stop-installed");
-                string target = Path.GetFullPath(Path.Combine(args[index + 1], "Codex Usage Monitor.exe"));
-                foreach (var process in Process.GetProcessesByName("Codex Usage Monitor")) {
-                    using (process) try {
-                        if (String.Equals(process.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase)) {
-                            process.Kill(); process.WaitForExit(5000);
-                        }
-                    } catch (InvalidOperationException) { }
-                }
+                string root = Path.GetFullPath(args[Array.IndexOf(args, "--stop-installed") + 1]);
+                StopInstalledBinary(Path.Combine(root, "Codex Usage Monitor.exe"), 0);
+                // The backend normally closes its observer when the launcher pipe closes.
+                StopInstalledBinary(Path.Combine(root, @"app\desktop\native\bin\window-observer.exe"), 1000);
+                StopInstalledBinary(Path.Combine(root, @"resources\app.asar.unpacked\desktop\native\bin\window-observer.exe"), 1000);
                 return 0;
             }
             if (args.Contains("--mcp") && ForwardMcp()) return 0;
@@ -74,6 +70,23 @@ internal static class NativeLauncher
             else MessageBox.Show(error.Message, "Codex Usage Monitor", MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         }
+    }
+
+    private static void StopInstalledBinary(string target, int graceMs)
+    {
+        if (!File.Exists(target)) return;
+        string name = Path.GetFileNameWithoutExtension(target);
+        foreach (var process in Process.GetProcessesByName(name)) {
+            using (process) try {
+                if (!String.Equals(process.MainModule.FileName, target, StringComparison.OrdinalIgnoreCase)) continue;
+                if (process.WaitForExit(graceMs)) continue;
+                process.Kill();
+                if (!process.WaitForExit(5000)) throw new IOException("Timed out stopping " + name + ".");
+            } catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { /* Another user's process may be inaccessible. */ }
+        }
+        // Fail before setup replaces any files if this exact binary remains locked.
+        using (File.Open(target, FileMode.Open, FileAccess.Write, FileShare.None)) { }
     }
 
     private static async Task Pump(Stream source, Stream target)

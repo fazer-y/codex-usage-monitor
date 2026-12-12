@@ -30,7 +30,8 @@ class DesktopRoute {
       if (version !== this.lastVersion) {
         const rows = this.routes.all();
         // A previous account's route must not win a multi-account lookup.
-        const route = rows.length === 1 ? JSON.parse(rows[0].value)?.route : undefined;
+        const saved = rows.length === 1 ? JSON.parse(rows[0].value) : undefined;
+        const route = typeof saved === 'string' ? saved : saved?.route;
         this.id = typeof route === 'string'
           ? /^\/local\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?:[/?#]|$)/i.exec(route)?.[1] ?? null
           : undefined;

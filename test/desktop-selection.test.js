@@ -48,6 +48,13 @@ test('a live desktop route wins over streams, tracks navigation and clears on th
     route('/');
     assert.equal((await selection.poll()).id, null);
     assert.equal(selection.routeChanged(), false);
+    // The desktop client also persists a bare route string, including Dot pages.
+    write.run('electron-owner-atoms:a', JSON.stringify('/local/' + idA + '#last'));
+    assert.equal(selection.routeChanged(), true);
+    assert.equal((await selection.poll()).id, idA);
+    write.run('electron-owner-atoms:a', JSON.stringify('/dots/' + idB));
+    assert.equal((await selection.poll()).id, null);
+    assert.equal(selection.routeChanged(), false);
     route('/local/' + idA, 'electron-owner-atoms:b');
     assert.equal((await selection.poll()).id, idB);
   } finally { selection.close(); db.close(); }

@@ -14,8 +14,14 @@ VIAddVersionKey "FileDescription" "Codex Usage Monitor Setup"
 VIAddVersionKey "LegalCopyright" "MIT License"
 Icon "assets\icon.ico"
 UninstallIcon "assets\icon.ico"
+Var LaunchArgs
 
 Section
+  ; Only reveal a first installation. An upgrade restores the saved folded state.
+  StrCpy $LaunchArgs "--managed"
+  ${IfNot} ${FileExists} "$INSTDIR\Codex Usage Monitor.exe"
+    StrCpy $LaunchArgs "--managed --show"
+  ${EndIf}
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=runtime-check.exe "${PACKAGE}\Codex Usage Monitor.exe"
@@ -89,7 +95,7 @@ Section
   CreateDirectory "$SMPROGRAMS\Codex Usage Monitor"
   CreateShortcut "$SMPROGRAMS\Codex Usage Monitor\Codex Usage Monitor.lnk" "$INSTDIR\Codex Usage Monitor.exe" "--show"
   CreateShortcut "$DESKTOP\Codex Usage Monitor.lnk" "$INSTDIR\Codex Usage Monitor.exe" "--show"
-  Exec '"$INSTDIR\Codex Usage Monitor.exe" --managed --show'
+  Exec '"$INSTDIR\Codex Usage Monitor.exe" $LaunchArgs'
 SectionEnd
 
 Section "Uninstall"
