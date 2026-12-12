@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - 2026-12-12
+
+- Wait for temporary Windows file locks to clear before replacing the installed launcher and window observer.
+
 ## 0.5.0 - 2026-12-12
 
 - Customize the order and visibility of 16 title-bar counters. The strip saves preferences across launches.
