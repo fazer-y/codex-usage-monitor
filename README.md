@@ -2,11 +2,19 @@
 
 [简体中文](README.zh-CN.md)
 
-A compact statistics strip for the Codex desktop app on Windows.
+Live titlebar statistics and a usage dashboard for the Codex desktop app on Windows.
 
 For Google Antigravity Desktop, see [Antigravity Usage Monitor](antigravity/README.md).
 
-## Features
+## Usage dashboard
+
+Open **Usage Monitor** in the sidebar’s **…** menu. Select one or more conversations, models and a date range. Click a bar to inspect that period or a model to filter the charts and table.
+
+Switch between conversations, dates and models to compare tokens, requests, cache hits and estimated API costs. Hover over rounded counts for exact values. **Export CSV** saves the filtered data by conversation, date and model.
+
+The dashboard reads local session logs when opened. It counts new requests in forks, includes subagents as separate conversations and uses the local time zone. Choose **Main chats** to view primary conversations only.
+
+## Live strip
 
 - Follows the current conversation, including existing chats.
 - Docks inside the titlebar and follows window movement, resizing, and minimization.
@@ -18,7 +26,8 @@ For Google Antigravity Desktop, see [Antigravity Usage Monitor](antigravity/READ
 - Uses Codex's local appearance settings, checked at startup and when entering a chat.
 - Uses translucent backgrounds with crisp text and icons.
 - Follows Codex's UI language: English, Simplified Chinese, and Traditional Chinese.
-- Expands for details and collapses three seconds after focus leaves.
+- Expand the strip and select **Models** or **Dates** to review the current conversation. Select a day to see usage by model. Dates use your local time.
+- Details collapse three seconds after focus leaves.
 - Folds into a small right-side tab to free the titlebar; one click restores the strip.
 - Starts through a local Codex plugin and exits when Codex closes.
 - Checks official API prices once at startup and caches input, cache-read, cache-write, and output rates.

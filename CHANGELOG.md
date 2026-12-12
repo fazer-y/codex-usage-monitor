@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-12
+
+- Open the Usage Monitor dashboard from the Codex sidebar. Filter by conversation, model, chat type and date, inspect charts and export CSV.
+- Review per-model and daily usage in the expanded strip. Select a date for its model breakdown.
+- Track the active desktop route and recognize conversation switches in utility-process logs.
+- Handle delayed desktop startup and recover from unexpected monitor or observer exits.
+- Count detailed request records once alongside legacy counters and exclude inherited usage in forks.
+- Fit whole counters across titlebar widths and restore them as space becomes available.
+- Include Standard rates through GPT-6.3 Astra and keep historical model rates available offline.
 
 - Follow the conversation view events emitted by newer Codex desktop versions.
 - Show a waiting state for empty conversations and resolve new model names from the local Codex catalog.
