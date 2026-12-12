@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -36,6 +38,7 @@ internal static class NativeLauncher
                 }
                 return 0;
             }
+            if (args.Contains("--mcp") && ForwardMcp()) return 0;
             string node = FindNode();
             if (args.Contains("--check-runtime")) { Console.WriteLine(Json.Encode(new { node = node })); return 0; }
             if (cli) {
@@ -83,6 +86,62 @@ internal static class NativeLauncher
         }
     }
 
+    private static NamedPipeClientStream ConnectWorker(string name, int timeout)
+    {
+        var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        try { pipe.Connect(timeout); return pipe; }
+        catch (TimeoutException) { }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        pipe.Dispose();
+        return null;
+    }
+
+    // Each Codex client keeps its own stdio channel. Only the first starts Node.
+    private static NamedPipeClientStream SharedWorker()
+    {
+        string home = Environment.GetEnvironmentVariable("CODEX_HOME")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex");
+        string scope = String.Join("\n", System.Security.Principal.WindowsIdentity.GetCurrent().User.Value,
+            Process.GetCurrentProcess().SessionId.ToString(), Path.GetFullPath(UserData), Path.GetFullPath(home),
+            Source, File.GetLastWriteTimeUtc(Executable).Ticks.ToString());
+        string name;
+        using (var hash = SHA256.Create())
+            name = "codex-usage-mcp-" + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(scope.ToUpperInvariant()))).Replace("-", "");
+        var existing = ConnectWorker(name, 15);
+        if (existing != null) return existing;
+        using (var gate = new Mutex(false, "Local\\" + name)) {
+            try { if (!gate.WaitOne(8000)) return null; }
+            catch (AbandonedMutexException) { }
+            try {
+                existing = ConnectWorker(name, 15);
+                if (existing != null) return existing;
+                var info = NodeProcess(FindNode(), new[] { Path.Combine(Source, "desktop", "mcp-server.js"), "--shared", name });
+                using (var child = Process.Start(info)) {
+                    child.StandardInput.Close();
+                    child.BeginOutputReadLine();
+                    child.BeginErrorReadLine();
+                    return ConnectWorker(name, 4000);
+                }
+            } finally { gate.ReleaseMutex(); }
+        }
+    }
+
+    private static bool ForwardMcp()
+    {
+        NamedPipeClientStream pipe;
+        try { pipe = SharedWorker(); }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (IOException) { return false; }
+        if (pipe == null) return false;
+        using (pipe) {
+            var input = Pump(Console.OpenStandardInput(), pipe);
+            var output = Pump(pipe, Console.OpenStandardOutput());
+            Task.WaitAny(input, output);
+            return true;
+        }
+    }
+
     private static string FindSource()
     {
         string root = Path.GetDirectoryName(Executable);
@@ -108,26 +167,63 @@ internal static class NativeLauncher
         } catch { return false; }
     }
 
+    private static string[] ChildDirectories(string root)
+    {
+        try { return Directory.GetDirectories(root); }
+        catch (IOException) { return new string[0]; }
+        catch (UnauthorizedAccessException) { return new string[0]; }
+    }
+
+    private static string[] PackagedRuntimes()
+    {
+        // A fresh Store installation may not have populated the runtime cache yet.
+        string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        string query = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " +
+            "Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*' | Sort-Object Version -Descending | " +
+            @"ForEach-Object { Join-Path $_.InstallLocation 'dependencies\node\bin\node.exe' }";
+        if (!File.Exists(shell)) return new string[0];
+        try {
+            using (var child = Process.Start(new ProcessStartInfo(shell, "-NoLogo -NoProfile -NonInteractive -Command " + Quote(query)) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
+            })) {
+                var lines = child.StandardOutput.ReadToEndAsync();
+                child.BeginErrorReadLine();
+                if (!child.WaitForExit(5000)) { child.Kill(); return new string[0]; }
+                return lines.Result.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            }
+        } catch (System.ComponentModel.Win32Exception) { return new string[0]; }
+    }
+
+    private static IEnumerable<string> NodeCandidates(string saved)
+    {
+        yield return Environment.GetEnvironmentVariable("CODEX_USAGE_MONITOR_NODE");
+        yield return saved;
+        foreach (string entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)) {
+            string directory = entry.Trim().Trim('"');
+            if (directory.IndexOfAny(Path.GetInvalidPathChars()) == -1 && Path.IsPathRooted(directory))
+                yield return Path.Combine(directory, "node.exe");
+        }
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe");
+        yield return Path.Combine(local, "Programs", "nodejs", "node.exe");
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string cache = Path.Combine(profile, ".cache", "codex-runtimes");
+        foreach (string directory in ChildDirectories(cache))
+            yield return Path.Combine(directory, "dependencies", "node", "bin", "node.exe");
+        foreach (string directory in ChildDirectories(Path.Combine(local, "OpenAI", "Codex", "runtimes", "cua_node"))) {
+            yield return Path.Combine(directory, "bin", "node.exe");
+            yield return Path.Combine(directory, "node.exe");
+        }
+        foreach (string file in PackagedRuntimes()) yield return file;
+    }
+
     internal static string FindNode()
     {
         string cached = Path.Combine(UserData, "node-path.txt");
-        var candidates = new List<string>();
-        candidates.Add(Environment.GetEnvironmentVariable("CODEX_USAGE_MONITOR_NODE"));
         string saved = null;
         try { saved = File.ReadAllText(cached).Trim(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        candidates.Add(saved);
-        foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            if (!String.IsNullOrWhiteSpace(directory)) candidates.Add(Path.Combine(directory.Trim('"'), "node.exe"));
-        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        string cache = Path.Combine(profile, ".cache", "codex-runtimes");
-        if (Directory.Exists(cache)) foreach (string directory in Directory.GetDirectories(cache))
-            candidates.Add(Path.Combine(directory, "dependencies", "node", "bin", "node.exe"));
-        string runtimes = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "runtimes", "cua_node");
-        if (Directory.Exists(runtimes)) foreach (string directory in Directory.GetDirectories(runtimes)) {
-            candidates.Add(Path.Combine(directory, "bin", "node.exe"));
-            candidates.Add(Path.Combine(directory, "node.exe"));
-        }
-        foreach (string candidate in candidates.Where(value => !String.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase)) {
+        foreach (string candidate in NodeCandidates(saved).Distinct(StringComparer.OrdinalIgnoreCase)) {
             if (!SupportedNode(candidate)) continue;
             // Concurrent MCP and desktop starts can share a valid runtime even if the hint is locked.
             if (!String.Equals(saved, candidate, StringComparison.OrdinalIgnoreCase)) {

@@ -25,7 +25,8 @@ const dashboardTools = [{
 function renderDashboard() {
   const read = name => fs.readFileSync(path.join(__dirname, 'dashboard', name), 'utf8');
   return read('index.html').replace('/* CSS */', () => read('style.css'))
-    .replace('/* APP */', () => ['stats.js', 'messages.js', 'app.js'].map(read).join('\n'));
+    .replace('/* APP */', () => ['stats.js', 'messages.js', 'app.js'].map(read).join('\n'))
+    .replace('__APP_VERSION__', () => require('../package.json').version);
 }
 
 function createReport({ codexHome = require('../lib/session').defaultCodexHome(),

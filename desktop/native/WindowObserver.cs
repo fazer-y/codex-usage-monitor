@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -28,6 +29,23 @@ internal static class WindowObserver
 
     private static volatile bool running = true;
 
+    internal static bool IsCodexImage(string file)
+    {
+        string executable = Path.GetFileName(file);
+        if (!String.Equals(executable, "Codex.exe", StringComparison.OrdinalIgnoreCase)
+            && !String.Equals(executable, "ChatGPT.exe", StringComparison.OrdinalIgnoreCase)) return false;
+        string folder = Path.GetDirectoryName(file);
+        string leaf = Path.GetFileName(folder);
+        if (String.IsNullOrEmpty(leaf)) return false;
+        if (leaf.Equals("app", StringComparison.OrdinalIgnoreCase)
+            || leaf.StartsWith("app-", StringComparison.OrdinalIgnoreCase)) {
+            leaf = Path.GetFileName(Path.GetDirectoryName(folder));
+            if (leaf != null && leaf.StartsWith("OpenAI.Codex_", StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return String.Equals(leaf, "Codex", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(folder, "resources", "app.asar"));
+    }
+
     private static bool IsCodex(IntPtr window)
     {
         uint pid;
@@ -39,10 +57,7 @@ internal static class WindowObserver
             int length = 2048;
             var image = new StringBuilder(length);
             if (!QueryFullProcessImageName(process, 0, image, ref length)) return false;
-            string file = image.ToString();
-            return file.IndexOf("\\OpenAI.Codex_", StringComparison.OrdinalIgnoreCase) >= 0
-                && (file.EndsWith("\\app\\Codex.exe", StringComparison.OrdinalIgnoreCase)
-                    || file.EndsWith("\\app\\ChatGPT.exe", StringComparison.OrdinalIgnoreCase));
+            return IsCodexImage(image.ToString());
         }
         finally { CloseHandle(process); }
     }

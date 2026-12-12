@@ -68,14 +68,7 @@ Section
   LegacyDone:
   SetOutPath "$INSTDIR"
   File /r "${PACKAGE}\*"
-  nsExec::ExecToStack /TIMEOUT=70000 '"$INSTDIR\Codex Usage Monitor.exe" --setup'
-  Pop $0
-  Pop $1
-  ${If} $0 != 0
-    MessageBox MB_OK|MB_ICONSTOP "Codex connection failed: $1"
-    SetErrorLevel 1
-    Abort
-  ${EndIf}
+  ; Keep an uninstall entry even if Codex is missing or registration fails.
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\Codex Usage Monitor" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexUsageMonitor" "DisplayName" "Codex Usage Monitor"
@@ -85,6 +78,14 @@ Section
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexUsageMonitor" "Publisher" "fazer-y"
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexUsageMonitor" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CodexUsageMonitor" "NoRepair" 1
+  nsExec::ExecToStack /TIMEOUT=80000 '"$INSTDIR\Codex Usage Monitor.exe" --setup'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "Codex connection failed: $1$\r$\nOpen the latest Codex desktop app once, then run setup again."
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
   CreateDirectory "$SMPROGRAMS\Codex Usage Monitor"
   CreateShortcut "$SMPROGRAMS\Codex Usage Monitor\Codex Usage Monitor.lnk" "$INSTDIR\Codex Usage Monitor.exe" "--show"
   CreateShortcut "$DESKTOP\Codex Usage Monitor.lnk" "$INSTDIR\Codex Usage Monitor.exe" "--show"

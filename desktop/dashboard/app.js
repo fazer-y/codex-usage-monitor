@@ -58,7 +58,7 @@
   async function init() {
     try {
       const result = await rpc('ui/initialize', { protocolVersion: '2026-01-26',
-        appInfo: { name: 'usage-monitor', version: '0.4.0' }, appCapabilities: { availableDisplayModes: ['fullscreen', 'inline'] } }, 5000);
+        appInfo: { name: 'usage-monitor', version: '__APP_VERSION__' }, appCapabilities: { availableDisplayModes: ['fullscreen', 'inline'] } }, 5000);
       context(result.hostContext);
       download = Boolean(result.hostCapabilities?.downloadFile);
       post({ method: 'ui/notifications/initialized', params: {} });

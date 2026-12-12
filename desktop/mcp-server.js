@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const os = require('node:os');
+const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
@@ -114,6 +115,42 @@ function createMonitorConnection({ address, launch, delays = [500, 2000, 5000], 
   return { getConnection, closeConnection };
 }
 
+function serveLocalClients(name, getConnection, closeConnection) {
+  if (process.platform !== 'win32' || !/^codex-usage-mcp-[0-9A-F]{64}$/.test(name)) {
+    throw new Error('Invalid local MCP pipe.');
+  }
+  const clients = new Set();
+  const listener = net.createServer(socket => {
+    clearTimeout(idle);
+    clients.add(socket);
+    // Protocol and dashboard state belong to one client, even when request IDs coincide.
+    const server = createMcpServer({ getConnection });
+    socket.on('error', () => socket.destroy());
+    socket.once('close', () => {
+      clients.delete(socket);
+      server.close().catch(() => {});
+      if (!clients.size) idle = setTimeout(stop, 200);
+    });
+    server.connect(new StdioServerTransport(socket, socket)).catch(() => socket.destroy());
+  });
+  function stop() {
+    clearTimeout(idle);
+    listener.close();
+    closeConnection();
+    for (const socket of clients) socket.destroy();
+  }
+  // Release an unclaimed worker if the launching client disappears during startup.
+  let idle = setTimeout(stop, 10000);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
+  listener.once('error', error => {
+    clearTimeout(idle);
+    closeConnection();
+    console.error('Local MCP pipe: ' + error.message);
+    process.exitCode = 1;
+  });
+  listener.listen({ path: '\\\\.\\pipe\\' + name, readableAll: false, writableAll: false });
+}
+
 async function main() {
   const userData = process.env.CODEX_USAGE_MONITOR_USER_DATA
     || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Codex Usage Monitor');
@@ -127,6 +164,7 @@ async function main() {
       child.unref();
     },
   });
+  if (process.argv[2] === '--shared') return serveLocalClients(process.argv[3], getConnection, closeConnection);
   const server = createMcpServer({ getConnection, onClose: closeConnection });
   process.stdin.once('end', closeConnection);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { closeConnection(); server.close(); });

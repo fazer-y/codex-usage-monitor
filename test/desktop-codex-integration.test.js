@@ -23,7 +23,11 @@ test('Codex registration creates a small plugin that reuses installed binaries',
   fs.writeFileSync(path.join(userData, 'window-state.json'), '{"folded":true}');
   const calls = [];
   const options = { monitorExecutable: executable, userData, codexHome: path.join(folder, 'Custom Codex'), codexCli: 'codex.exe',
-    run: (command, args) => { calls.push({ command, args }); return { status: 0 }; } };
+    run: (command, args) => {
+      assert.ok(fs.statSync(options.codexHome).isDirectory());
+      calls.push({ command, args });
+      return { status: 0 };
+    } };
   const result = installIntegration(options);
   assert.equal(result.plugin, 'codex-usage-monitor@codex-usage-monitor-local');
   assert.equal(calls.length, 2);
@@ -48,10 +52,21 @@ test('setup finds Codex on PATH or through its Windows app package without machi
   const fromPath = path.join('runtime', 'codex.exe');
   assert.equal(findCodexCli({ env: {}, exists: file => file === fromPath,
     run: command => { calls.push(command); return { stdout: fromPath + '\n' }; } }), fromPath);
-  assert.deepEqual(calls, ['where.exe']);
+  assert.deepEqual(calls, ['where.exe', 'powershell.exe']);
   const bundled = path.join('store-package', 'app', 'resources', 'codex.exe');
   assert.equal(findCodexCli({ env: {}, exists: file => file === bundled,
     run: command => ({ stdout: command === 'powershell.exe' ? 'store-package\n' : '' }) }), bundled);
+});
+
+test('setup prefers the desktop CLI over a stale command and supports Unicode paths', () => {
+  const oldCli = path.join('old-bin', 'codex.exe');
+  const store = path.join('WindowsApps', 'OpenAI.Codex_2', 'app', 'resources', 'codex.exe');
+  const local = path.join('用户', 'Local Apps');
+  const own = path.join(local, 'Programs', 'Codex', 'resources', 'codex.exe');
+  const run = command => ({ stdout: command === 'where.exe' ? oldCli + '\r\n' + store : '' });
+  assert.equal(findCodexCli({ env: {}, run, exists: () => true }), store);
+  assert.equal(findCodexCli({ env: { LOCALAPPDATA: local }, run, exists: file => [own, oldCli].includes(file) }), own);
+  assert.throws(() => findCodexCli({ env: {}, run, exists: () => false }), /Codex CLI/);
 });
 
 test('plugin metadata stays aligned with the packaged runtime', () => {
@@ -65,6 +80,20 @@ test('plugin metadata stays aligned with the packaged runtime', () => {
   assert.equal(config.mcpServers.usage.env?.ELECTRON_RUN_AS_NODE, undefined);
   assert.equal(config.mcpServers.usage.command, './Codex Usage Monitor.exe');
   assert.equal(compatibility.mcpServers, './mcp.json');
+});
+
+test('both user guides resolve all local links in a checkout and a packaged installation', () => {
+  const { installedReadme } = require('../desktop/package-native');
+  const version = require('../package.json').version;
+  const packaged = new Set(['README.md', 'README.zh-CN.md', 'LICENSE']);
+  for (const file of ['README.md', 'README.zh-CN.md']) {
+    const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const guide = installedReadme(text);
+    for (const [, link] of text.matchAll(/\]\((?!https:\/\/)([^)]+)\)/g)) {
+      assert.ok(fs.existsSync(path.join(__dirname, '..', link)), link);
+      assert.ok(guide.includes(packaged.has(link) ? '](' + link + ')' : '/blob/v' + version + '/' + link), link);
+    }
+  }
 });
 
 test('disconnect removes only this plugin and marketplace through Codex CLI', t => {

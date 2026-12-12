@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,6 +10,16 @@ internal static class VisualLayoutChecks
 {
     private static void CheckHistoryAndWidths()
     {
+        string root = AppDomain.CurrentDomain.BaseDirectory;
+        string folder = Path.Combine(root, "Codex", "app-1.2.3");
+        Directory.CreateDirectory(Path.Combine(folder, "resources"));
+        File.WriteAllText(Path.Combine(folder, "resources", "app.asar"), "");
+        if (!WindowObserver.IsCodexImage(Path.Combine(root, "OpenAI.Codex_1", "app", "ChatGPT.exe"))
+            || !WindowObserver.IsCodexImage(Path.Combine(folder, "Codex.exe"))
+            || WindowObserver.IsCodexImage(Path.Combine(root, "ChatGPT", "app", "ChatGPT.exe"))
+            || WindowObserver.IsCodexImage(Path.Combine(root, "Codex", "bin", "codex.exe"))
+            || WindowObserver.IsCodexImage(Path.Combine(root, "Codex", "codex.exe")))
+            throw new Exception("Codex desktop process detection failed.");
         var w = new MonitorWindow("unused", new string[0]);
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         var type = typeof(MonitorWindow);

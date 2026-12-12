@@ -67,6 +67,8 @@ test('MCP initializes, lists its read-only tool, and returns live usage through 
   assert.ok(tools.slice(1).every(t => t._meta.ui.visibility.join() === 'app'));
   const response = await client.readResource({ uri: resource.uri });
   const html = response.contents[0].text;
+  assert.ok(html.includes("version: '" + require('../package.json').version + "'"));
+  assert.doesNotMatch(html, /__APP_VERSION__/);
   assert.match(html, /ui\/initialize/);
   assert.match(html, /usage_history/);
   assert.doesNotMatch(html, /<(script|link)[^>]+(?:src|href)=/i);

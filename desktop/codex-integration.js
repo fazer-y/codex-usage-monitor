@@ -6,18 +6,27 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 function findCodexCli({ run = spawnSync, exists = fs.existsSync, env = process.env } = {}) {
-  const found = run('where.exe', ['codex.exe'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
-  const candidates = (found.stdout || '').trim().split(/\r?\n/);
-  if (env.LOCALAPPDATA) candidates.push(path.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe'));
-  let executable = candidates.find(candidate => candidate && exists(candidate));
-  if (!executable) {
-    const installed = run('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
-      "Get-AppxPackage -Name 'OpenAI.Codex' | Select-Object -ExpandProperty InstallLocation"],
-    { encoding: 'utf8', windowsHide: true, timeout: 10000 });
-    const root = (installed.stdout || '').trim();
-    const bundled = root ? path.join(root, 'app', 'resources', 'codex.exe') : null;
-    if (bundled && exists(bundled)) executable = bundled;
+  const system = env.SystemRoot ? path.join(env.SystemRoot, 'System32') : '';
+  const where = system ? path.join(system, 'where.exe') : 'where.exe';
+  const shell = system ? path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe';
+  const options = { encoding: 'utf8', windowsHide: true, timeout: 10000 };
+  const found = run(where, ['codex.exe'], options);
+  const candidates = (found.stdout || '').trim().split(/\r?\n/).filter(file => file && exists(file));
+  const desktop = candidates.find(file => /[\\/]OpenAI\.Codex_[^\\/]+[\\/]app[\\/]resources[\\/]codex\.exe$/i.test(file));
+  if (desktop) return desktop;
+  for (const root of [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs'), env.ProgramFiles].filter(Boolean)) {
+    for (const parts of [['OpenAI', 'Codex'], ['Codex']]) {
+      for (const sub of [['app', 'resources'], ['resources'], ['bin']]) {
+        const file = path.join(root, ...parts, ...sub, 'codex.exe');
+        if (exists(file)) return file;
+      }
+    }
   }
+  const installed = run(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command',
+    "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); Get-AppxPackage -Name 'OpenAI.Codex' | Select-Object -ExpandProperty InstallLocation"], options);
+  const bundled = (installed.stdout || '').trim().split(/\r?\n/).filter(Boolean)
+    .map(root => path.join(root, 'app', 'resources', 'codex.exe')).find(file => exists(file));
+  const executable = bundled || candidates[0];
   if (!executable) throw new Error('Codex CLI was not found. Install Codex and run this installer again.');
   return executable;
 }
@@ -33,6 +42,9 @@ function installIntegration({ monitorExecutable = process.env.CODEX_USAGE_MONITO
   const compatibility = JSON.parse(fs.readFileSync(path.join(root, '.codex-plugin', 'plugin.json'), 'utf8'));
   const entry = path.join(source, 'desktop', 'mcp-server.js');
   if (!fs.existsSync(entry)) throw new Error('The packaged MCP server was not found.');
+  const executable = codexCli || findCodexCli();
+  // The Codex CLI resolves an explicit home before creating any of its files.
+  if (codexHome) fs.mkdirSync(path.resolve(codexHome), { recursive: true });
   const integration = path.join(userData, 'codex-plugin');
   const plugin = path.join(integration, 'plugin');
   fs.mkdirSync(path.join(integration, '.agents', 'plugins'), { recursive: true });
@@ -51,7 +63,6 @@ function installIntegration({ monitorExecutable = process.env.CODEX_USAGE_MONITO
       policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity',
     }],
   });
-  const executable = codexCli || findCodexCli();
   for (const args of [
     ['plugin', 'marketplace', 'add', integration, '--json'],
     ['plugin', 'add', 'codex-usage-monitor@codex-usage-monitor-local', '--json'],
