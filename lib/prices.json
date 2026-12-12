@@ -3,7 +3,7 @@
   "source": "https://developers.openai.com/api/docs/pricing",
   "currency": "USD",
   "unit": 1000000,
-  "checkedAt": "2026-10-21T00:00:00.000Z",
+  "checkedAt": "2026-12-11T23:58:15.384Z",
   "models": [
     {
       "key": "gpt-3.5-turbo",
@@ -243,16 +243,16 @@
     {
       "key": "gpt-5.6-sol",
       "name": "GPT-5.6 Sol",
-      "input": 4,
-      "cachedInput": 0.4,
-      "cacheWrite": 5,
-      "output": 20,
+      "input": 5,
+      "cachedInput": 0.5,
+      "cacheWrite": 6.25,
+      "output": 30,
       "tiered": true,
       "longRates": {
-        "input": 8,
-        "cachedInput": 0.8,
-        "cacheWrite": 10,
-        "output": 30
+        "input": 10,
+        "cachedInput": 1,
+        "cacheWrite": 12.5,
+        "output": 45
       }
     },
     {
@@ -328,6 +328,66 @@
         "cachedInput": 0.2,
         "cacheWrite": 5,
         "output": 15
+      }
+    },
+    {
+      "key": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "input": 1,
+      "cachedInput": 0.05,
+      "cacheWrite": 1.25,
+      "output": 5,
+      "tiered": true,
+      "longRates": {
+        "input": 2,
+        "cachedInput": 0.1,
+        "cacheWrite": 2.5,
+        "output": 7.5
+      }
+    },
+    {
+      "key": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "input": 8,
+      "cachedInput": 0.4,
+      "cacheWrite": 10,
+      "output": 40,
+      "tiered": true,
+      "longRates": {
+        "input": 16,
+        "cachedInput": 0.8,
+        "cacheWrite": 20,
+        "output": 60
+      }
+    },
+    {
+      "key": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "input": 2,
+      "cachedInput": 0.1,
+      "cacheWrite": 2.5,
+      "output": 10,
+      "tiered": true,
+      "longRates": {
+        "input": 4,
+        "cachedInput": 0.2,
+        "cacheWrite": 5,
+        "output": 15
+      }
+    },
+    {
+      "key": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "input": 8,
+      "cachedInput": 0.4,
+      "cacheWrite": 10,
+      "output": 40,
+      "tiered": true,
+      "longRates": {
+        "input": 16,
+        "cachedInput": 0.8,
+        "cacheWrite": 20,
+        "output": 60
       }
     },
     {

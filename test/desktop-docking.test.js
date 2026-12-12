@@ -116,6 +116,18 @@ test('floating fold preserves the original right edge and full strip bounds', ()
   assert.deepEqual(expandedBounds(strip, false, work, true).bounds, strip);
 });
 
+test('narrow and partly offscreen windows keep usable controls and reserve caption buttons', () => {
+  for (const width of [380, 460, 500, 580, 640, 720]) {
+    const small = { ...host, x: 30, width };
+    const result = dockBounds(small, size, work);
+    assert.ok(result.width >= 180);
+    assert.ok(result.x + result.width <= small.x + width - 140);
+  }
+  const clipped = dockBounds({ ...host, x: work.width - 300 }, size, work);
+  assert.ok(clipped.width >= 180);
+  assert.ok(clipped.x + clipped.width <= work.x + work.width);
+});
+
 test('folded handles remain accessible on negative monitors and partially offscreen hosts', () => {
   const display = { x: -1600, y: -1000, width: 1600, height: 1000 };
   const strip = { x: -1260, y: -996, width: 1120, height: 40 };

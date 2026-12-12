@@ -14,7 +14,7 @@ function createUsageService(options = {}) {
   const codexHome = options.codexHome || defaultCodexHome();
   const reader = options.reader || new SessionReader({ cacheDirectory: options.cacheDirectory });
   const catalog = options.catalog || new SessionCatalog(codexHome);
-  const selection = options.selection || new CodexSelection();
+  const selection = options.selection || new CodexSelection({ codexHome });
   const modelNames = new CodexModelNames(codexHome);
   const serviceTiers = options.serviceTiers || new ServiceTierReader(codexHome);
   const intervalSeconds = secondsFromEnv(options.env || process.env, 'CODEX_USAGE_MONITOR_DESKTOP_INTERVAL_SECONDS', 15);
@@ -25,6 +25,8 @@ function createUsageService(options = {}) {
   let timeout = null;
   let scheduledAt = 0;
   let timer = null;
+  let routeTimer = null;
+  let hostPid = null;
   const watchers = [];
 
   function schedule(delayMs = 75) {
@@ -40,11 +42,15 @@ function createUsageService(options = {}) {
     codexHome,
     intervalSeconds,
     reader,
-    setHostPid(pid) { selection.setHostPid?.(pid); schedule(); },
-    async getSnapshot() {
-      const selected = await selection.poll();
+    setHostPid(pid) { hostPid = pid; selection.setHostPid?.(pid); schedule(); },
+    isCurrent(snapshot) {
+      return !selection.routeChanged?.() && (!hostPid || snapshot.selection.mode === 'desktop');
+    },
+    async getSnapshot(onSelection) {
+      const selected = await selection.poll() || (hostPid || options.desktopOnly ? { id: null } : null);
+      if (selected) onSelection?.(selected.id);
       const entry = selected?.id ? catalog.find(selected.id) : null;
-      if (!selected && (Date.now() >= nextFallback || !fallback)) {
+      if (!selected && Date.now() >= nextFallback) {
         fallback = findLatestSessionFile(codexHome);
         nextFallback = Date.now() + 1500;
       }
@@ -80,26 +86,32 @@ function createUsageService(options = {}) {
       notify = listener;
       for (const root of new Set([codexHome, ...(selection.logsRoots || [selection.logsRoot])].filter(Boolean))) {
         try {
-          const watcher = fs.watch(root, { recursive: true }, (_event, filename) => {
+          const watcher = fs.watch(root, { recursive: true }, (event, filename) => {
             const file = filename?.toString() || '';
             if (root === codexHome) {
-              if (file.endsWith('.jsonl') && (!activeFile || path.resolve(root, file) === activeFile)) schedule();
+              if (/^\.codex-global-state\.sqlite(?:-wal)?$/.test(file)) {
+                if (selection.routeChanged?.()) schedule();
+              } else if (file.endsWith('.jsonl') && (!activeFile || path.resolve(root, file) === activeFile)) schedule();
               else if (file === 'models_cache.json') schedule();
               else if (/^logs_\d+\.sqlite(?:-wal)?$/.test(file)) schedule(1000);
-            } else if (file.endsWith('.log') && file.includes('-' + selection.pid + '-t0-')) schedule();
+            } else if (selection.logChanged?.(path.resolve(root, file), event === 'rename')) schedule();
           });
           watcher.on('error', () => schedule());
           watchers.push(watcher);
         } catch { /* The heartbeat also detects writes when directory notifications are unavailable. */ }
       }
       timer = setInterval(schedule, intervalSeconds * 1000);
+      // Windows can defer WAL change notifications until the writer closes.
+      routeTimer = setInterval(() => { if (selection.routeChanged?.()) schedule(0); }, 500);
       schedule();
     },
     close() {
       notify = null;
       clearInterval(timer);
+      clearInterval(routeTimer);
       clearTimeout(timeout);
       for (const watcher of watchers) watcher.close();
+      selection.close?.();
       catalog.close();
       serviceTiers.close();
       return reader.flush?.();

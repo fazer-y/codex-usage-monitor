@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
-test('native icon centers stay fixed during rotation and details use a working thin scrollbar', {
+test('native layout fits controls, switches history tabs, expands days and keeps icons and scrolling stable', {
   skip: process.platform !== 'win32', timeout: 30000,
 }, t => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-layout-'));

@@ -9,12 +9,14 @@ const SNAP_DISTANCE = 28;
 const TITLEBAR_LEFT = 340;
 const TITLEBAR_RIGHT = 140;
 const TITLEBAR_INSET = 4;
+const MIN_STRIP_WIDTH = 180;
 const DEFAULT_PLACEMENT = Object.freeze({ edge: 'top', side: 'inside', align: 'center', offset: 0 });
 
 function clamp(value, min, max) { return Math.max(min, Math.min(Math.max(min, max), value)); }
 
 function titlebarSpace(host) {
-  return { left: host.x + TITLEBAR_LEFT, right: host.x + host.width - TITLEBAR_RIGHT };
+  const right = host.x + Math.max(Math.min(host.width, MIN_STRIP_WIDTH), host.width - TITLEBAR_RIGHT);
+  return { left: Math.max(host.x, Math.min(host.x + TITLEBAR_LEFT, right - MIN_STRIP_WIDTH)), right };
 }
 
 function dockBounds(host, size, workArea, placement = DEFAULT_PLACEMENT) {
@@ -29,8 +31,9 @@ function dockBounds(host, size, workArea, placement = DEFAULT_PLACEMENT) {
     if (outside && host.y - height - 2 >= workArea.y) y = host.y - height - 2;
     else {
       const space = titlebarSpace(host);
-      const left = Math.max(workArea.x, Math.min(space.left, workArea.x + workArea.width - 1));
-      const right = Math.min(workArea.x + workArea.width, Math.max(left + 1, space.right));
+      const minimum = Math.min(MIN_STRIP_WIDTH, width);
+      const right = clamp(space.right, workArea.x + minimum, workArea.x + workArea.width);
+      const left = clamp(space.left, workArea.x, right - minimum);
       width = Math.min(width, right - left);
       x = placement.align === 'center' ? left + (right - left - width) / 2
         : clamp(host.x + host.width - width - placement.offset, left, right - width);

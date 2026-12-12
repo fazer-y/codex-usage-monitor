@@ -8,13 +8,15 @@ class SessionCatalog {
     this.codexHome = codexHome;
     this.files = new Map();
     this.database = null;
-    this.scanned = false;
+    this.nextScan = 0;
   }
 
   find(id) {
     const indexed = this.lookupDatabase(id);
-    if (indexed) return indexed;
-    if (!this.files.has(id)) this.scan();
+    if (indexed && fs.existsSync(indexed.file)) return indexed;
+    const cached = this.files.get(id);
+    if (cached && fs.existsSync(cached.file)) return cached;
+    if (Date.now() >= this.nextScan || cached) this.scan();
     return this.files.get(id) || null;
   }
 
@@ -26,12 +28,15 @@ class SessionCatalog {
         if (!name) return null;
         const { DatabaseSync } = require('node:sqlite');
         this.database = new DatabaseSync(path.join(this.codexHome, name), { readOnly: true });
+        const fields = new Set(this.database.prepare('PRAGMA table_info(threads)').all().map(column => column.name));
+        const columns = ['id', 'rollout_path', 'name', 'title'].filter(key => fields.has(key));
+        this.thread = this.database.prepare('SELECT ' + columns.join(', ') + ' FROM threads WHERE id = ?');
       }
-      const row = this.database.prepare('SELECT id, rollout_path, name, title FROM threads WHERE id = ?').get(id);
+      const row = this.thread.get(id);
       const file = row?.rollout_path?.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '');
       if (!row || !this.isSessionPath(file)) return null;
       return { id: row.id, file, title: row.name || row.title?.split('\n')[0] || '' };
-    } catch { return null; }
+    } catch { this.close(); return null; }
   }
 
   isSessionPath(file) {
@@ -43,6 +48,7 @@ class SessionCatalog {
   }
 
   scan() {
+    this.files.clear();
     for (const name of ['sessions', 'archived_sessions']) {
       const stack = [path.join(this.codexHome, name)];
       while (stack.length) {
@@ -59,7 +65,7 @@ class SessionCatalog {
         }
       }
     }
-    this.scanned = true;
+    this.nextScan = Date.now() + 1500;
   }
 
   close() { this.database?.close(); this.database = null; }

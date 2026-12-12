@@ -7,10 +7,59 @@ using System.Windows.Media;
 
 internal static class VisualLayoutChecks
 {
+    private static void CheckHistoryAndWidths()
+    {
+        var w = new MonitorWindow("unused", new string[0]);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(MonitorWindow);
+        Func<string, object> field = name => type.GetField(name, flags).GetValue(w);
+        Action<object> receive = message => type.GetMethod("Receive", flags).Invoke(w, new object[] { Json.Decode(Json.Encode(message)) });
+        var panel = (Border)field("panel");
+        if (panel.Visibility != Visibility.Hidden) throw new Exception("Startup window flashed before positioning.");
+        panel.Visibility = Visibility.Visible;
+        receive(new { @event = "snapshot", data = new { title = "GPT-6.3 Astra", subtitle = "xhigh", fastMode = true,
+            metrics = new[] { new { kind = "speed", value = "100.2 token/s" }, new { kind = "cache", value = "98%" } } } });
+        foreach (int width in new[] { 740, 320, 180, 550, 740 }) {
+            type.GetMethod("FitMetrics", flags).Invoke(w, new object[] { (double)width });
+            var size = new Size(width, 34);
+            panel.Measure(size); panel.Arrange(new Rect(size)); panel.UpdateLayout();
+            var actions = (StackPanel)field("actions");
+            var metrics = (StackPanel)field("metrics");
+            var model = (StackPanel)field("model");
+            double leftEdge = model.TranslatePoint(new Point(model.ActualWidth, 0), panel).X;
+            double rightEdge = actions.TranslatePoint(new Point(0, 0), panel).X;
+            double metricStart = metrics.TranslatePoint(new Point(0, 0), panel).X;
+            if (metricStart + 0.5 < leftEdge || metricStart + metrics.ActualWidth > rightEdge + 0.5)
+                throw new Exception("A counter was cropped at " + width);
+            var right = actions.TranslatePoint(new Point(actions.ActualWidth, 0), panel);
+            if (right.X > width + 0.5 || actions.ActualWidth < 62) throw new Exception("Actions clipped: " + width);
+            if (width >= 550 && metrics.Children[0].Visibility != Visibility.Visible) throw new Exception("Speed did not return.");
+        }
+        type.GetField("expanded", flags).SetValue(w, true);
+        var info = new { label = "GPT-6.3 Astra", value = "120 Token", price = "$0.01", share = 1.0, detail = "100 input" };
+        var day = new { label = "2026-12-11", value = info.value, price = info.price, share = 1.0, children = new[] { info } };
+        receive(new { @event = "history", reset = true, data = new { total = "120 Token", models = new[] { info }, dates = new[] { day } } });
+        var tabs = (Button[])field("tabs");
+        var rows = (StackPanel)field("rows");
+        Action<Button> click = button => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        click(tabs[1]);
+        if (rows.Children.Count != 1 || !(rows.Children[0] is StackPanel)) throw new Exception("Models page failed.");
+        click(tabs[2]);
+        click((Button)rows.Children[0]);
+        if (rows.Children.Count != 2) throw new Exception("Date drill-down failed.");
+        click((Button)rows.Children[0]);
+        if (rows.Children.Count != 1) throw new Exception("Date collapse failed.");
+        click(tabs[0]);
+        if (rows.Children.Count != 0) throw new Exception("Overview retained stale history.");
+        type.GetField("stopping", flags).SetValue(w, true);
+        w.Close();
+    }
+
     [STAThread]
     private static int Main()
     {
         try {
+            CheckHistoryAndWidths();
             var window = new MonitorWindow("unused", new string[0]);
             var type = typeof(MonitorWindow);
             var panel = (Border)type.GetField("panel", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(window);

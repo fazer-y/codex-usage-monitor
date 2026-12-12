@@ -6,6 +6,18 @@ const { createHash } = require('node:crypto');
 const { createSessionAccumulator } = require('../lib/session');
 const { pricingRevision } = require('../lib/pricing');
 
+// Skip large message bodies, screenshots and command transcripts. Only skip
+// known non-accounting records with the canonical top-level rollout prefix.
+const UNRELATED = /^\{(?:"timestamp":"[^"]+",)?"type":"(?:world_state"|compacted"|response_item","payload":\{"type":"(?:message|reasoning|agent_message)"|event_msg","payload":\{"type":"(?:item_completed|agent_message|user_message)")/;
+
+function consumeCompleteLine(entry, fragment) {
+  if (entry.pendingApplied) return;
+  const first = entry.pending[0] || fragment;
+  if (first.length > 512 && UNRELATED.test(first.toString('utf8', 0, 200))) return;
+  const line = entry.pending.length ? Buffer.concat([...entry.pending, fragment]) : fragment;
+  entry.accumulator.consumeLine(line.toString('utf8'));
+}
+
 class SessionReader {
   constructor({ maxEntries = 64, idleTtlMs = 7 * 24 * 60 * 60 * 1000, now = Date.now, cacheDirectory = null, saveDelayMs = 2500 } = {}) {
     this.maxEntries = maxEntries;
@@ -56,7 +68,7 @@ class SessionReader {
 
       const end = stat.size;
       while (entry.offset < end) {
-        const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, end - entry.offset));
+        const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, end - entry.offset));
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, entry.offset);
         if (!bytesRead) break;
         entry.offset += bytesRead;
@@ -64,9 +76,7 @@ class SessionReader {
         let start = 0;
         let newline;
         while ((newline = buffer.indexOf(10, start)) >= 0 && newline < bytesRead) {
-          const fragment = buffer.subarray(start, newline);
-          const line = entry.pending.length ? Buffer.concat([...entry.pending, fragment]) : fragment;
-          if (!entry.pendingApplied) entry.accumulator.consumeLine(line.toString('utf8'));
+          consumeCompleteLine(entry, buffer.subarray(start, newline));
           entry.pending = [];
           entry.pendingApplied = false;
           start = newline + 1;
@@ -78,6 +88,7 @@ class SessionReader {
         try {
           JSON.parse(tail);
           entry.accumulator.consumeLine(tail);
+          entry.pending = [];
           entry.pendingApplied = true;
         } catch { /* A writer may still be appending the final JSON record. */ }
       }
@@ -131,8 +142,10 @@ class SessionReader {
     const previous = this.writes.get(destination) || Promise.resolve();
     const task = previous.then(async () => {
       await fs.mkdir(this.cacheDirectory, { recursive: true });
-      await fs.writeFile(destination + '.tmp', text);
-      await fs.rename(destination + '.tmp', destination);
+      // The strip and the sidebar can checkpoint the same file concurrently.
+      const temp = destination + '.' + process.pid + '.tmp';
+      await fs.writeFile(temp, text);
+      await fs.rename(temp, destination);
     }).catch(() => { entry.dirty = true; });
     this.writes.set(destination, task);
     task.finally(() => { if (this.writes.get(destination) === task) this.writes.delete(destination); });

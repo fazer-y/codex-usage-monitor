@@ -113,7 +113,9 @@ internal static class NativeLauncher
         string cached = Path.Combine(UserData, "node-path.txt");
         var candidates = new List<string>();
         candidates.Add(Environment.GetEnvironmentVariable("CODEX_USAGE_MONITOR_NODE"));
-        try { candidates.Add(File.ReadAllText(cached).Trim()); } catch (IOException) { }
+        string saved = null;
+        try { saved = File.ReadAllText(cached).Trim(); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        candidates.Add(saved);
         foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
             if (!String.IsNullOrWhiteSpace(directory)) candidates.Add(Path.Combine(directory.Trim('"'), "node.exe"));
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -127,7 +129,11 @@ internal static class NativeLauncher
         }
         foreach (string candidate in candidates.Where(value => !String.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase)) {
             if (!SupportedNode(candidate)) continue;
-            Directory.CreateDirectory(UserData); File.WriteAllText(cached, candidate, new UTF8Encoding(false));
+            // Concurrent MCP and desktop starts can share a valid runtime even if the hint is locked.
+            if (!String.Equals(saved, candidate, StringComparison.OrdinalIgnoreCase)) {
+                try { Directory.CreateDirectory(UserData); File.WriteAllText(cached, candidate, new UTF8Encoding(false)); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
             return candidate;
         }
         throw new InvalidOperationException("Node.js 24.5 or later is required. Install it from https://nodejs.org/ and reopen Codex Usage Monitor.");

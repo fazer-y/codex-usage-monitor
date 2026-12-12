@@ -3,6 +3,48 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { createManagedLifecycle } = require('../desktop/managed-lifecycle');
+const { observeCodexWindow } = require('../desktop/window-observer');
+const { EventEmitter, once } = require('node:events');
+const { PassThrough } = require('node:stream');
+
+test('cold starts allow time for the desktop to appear, later exits keep the short grace period', () => {
+  const timers = new Set();
+  const lifecycle = createManagedLifecycle(() => assert.fail('Unexpected exit'), {
+    managed: true, schedule: (_, ms) => { timers.add(ms); return ms; }, cancel: ms => timers.delete(ms),
+  });
+  lifecycle.setHostPresent(false);
+  lifecycle.setConnections(1);
+  assert.deepEqual([...timers], [30000]);
+  lifecycle.setHostPresent(true);
+  assert.equal(timers.size, 0);
+  lifecycle.setHostPresent(false);
+  assert.deepEqual([...timers], [2000]);
+  lifecycle.close();
+  assert.equal(timers.size, 0);
+});
+
+test('a crashed window observer is replaced and shutdown cancels further launches', async t => {
+  const events = new EventEmitter();
+  const hosts = [];
+  let child;
+  let starts = 0;
+  const observer = observeCodexWindow(host => hosts.push(host), () => {}, { retryMs: 5, start() {
+    starts++;
+    child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(),
+      stderr: new PassThrough(), kill() { this.emit('close', 0); } });
+    events.emit('started');
+    return child;
+  } });
+  t.after(() => observer.close());
+  const replacement = once(events, 'started', { signal: AbortSignal.timeout(1000) });
+  child.emit('close', 1);
+  await replacement;
+  child.stdout.write('{"found":true,"pid":12}\n');
+  assert.deepEqual(hosts, [{ found: false, unavailable: true }, { found: true, pid: 12 }]);
+  observer.close();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(starts, 2);
+});
 
 function harness(managed) {
   const timers = new Map();

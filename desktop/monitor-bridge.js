@@ -32,9 +32,9 @@ function createMonitorBridge({ address, getSnapshot, onConnectionsChanged = () =
           }
         } else if (request.method !== 'snapshot') throw new Error('Unknown bridge request.');
         const result = await getSnapshot();
-        if (!socket.destroyed) socket.write(JSON.stringify({ id: request.id, result }) + '\n');
+        if (!closing && !socket.destroyed) socket.write(JSON.stringify({ id: request.id, result }) + '\n');
       } catch (error) {
-        if (!socket.destroyed) socket.write(JSON.stringify({ id: request?.id ?? null, error: error.message }) + '\n');
+        if (!closing && !socket.destroyed) socket.write(JSON.stringify({ id: request?.id ?? null, error: error.message }) + '\n');
       }
     });
     socket.on('close', () => {
@@ -51,9 +51,12 @@ function createMonitorBridge({ address, getSnapshot, onConnectionsChanged = () =
         resolve();
       });
     }),
-    close() {
+    close(intentional = false) {
       closing = true;
-      for (const socket of sockets) socket.destroy();
+      for (const socket of sockets) {
+        if (intentional) socket.end('{"event":"quit"}\n');
+        else socket.destroy();
+      }
       server.close();
     },
   };
@@ -65,6 +68,8 @@ function connectMonitor(address, timeoutMs = 10000) {
     const pending = new Map();
     let nextId = 0;
     let connected = false;
+    let intentional = false;
+    const disconnected = new Promise(done => socket.once('close', () => done(intentional)));
     const lines = readline.createInterface({ input: socket });
     lines.on('error', error => { if (!connected) reject(error); socket.destroy(); });
     socket.on('error', error => { if (!connected) reject(error); });
@@ -76,6 +81,7 @@ function connectMonitor(address, timeoutMs = 10000) {
     lines.on('line', line => {
       let response;
       try { response = JSON.parse(line); } catch { socket.destroy(); return; }
+      if (response?.event === 'quit') { intentional = true; return; }
       const request = pending.get(response.id);
       if (!request) return;
       pending.delete(response.id);
@@ -86,6 +92,7 @@ function connectMonitor(address, timeoutMs = 10000) {
     socket.once('connect', () => {
       connected = true;
       resolve({
+        disconnected,
         get closed() { return socket.destroyed; },
         request(method) {
           if (socket.destroyed) return Promise.reject(new Error('Monitor connection closed.'));
@@ -96,7 +103,7 @@ function connectMonitor(address, timeoutMs = 10000) {
             socket.write(JSON.stringify({ id, method }) + '\n');
           });
         },
-        close() { socket.destroy(); },
+        close() { intentional = true; socket.destroy(); },
       });
     });
   });

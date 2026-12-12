@@ -8,6 +8,7 @@ const test = require('node:test');
 const { createNativeController } = require('../desktop/native-main');
 const { themeFromConfig } = require('../desktop/theme');
 const { FOLDED_WIDTH, STRIP_HEIGHT, STRIP_MAX_WIDTH } = require('../desktop/docking');
+const { summarizeSessionFile } = require('./helpers/session-summary');
 
 async function harness(t, saved = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-native-'));
@@ -88,4 +89,26 @@ test('native updates coalesce stable snapshots and expose the same view through 
   await app.controller.close();
   assert.equal(app.counters().flushed, 1);
   assert.equal(app.events.at(-1).event, 'quit');
+});
+
+test('native history renders lazily, resets across conversations and clears away from chats', async t => {
+  const app = await harness(t);
+  const summary = await summarizeSessionFile(path.join(__dirname, 'fixtures/session-basic.jsonl'));
+  const selected = { status: 'ready', summary, selection: { mode: 'desktop', id: summary.sessionId } };
+  app.host(host);
+  await app.update(selected);
+  const history = () => app.events.filter(value => value.event === 'history');
+  assert.equal(history().length, 0);
+  await app.command('expanded', true);
+  assert.equal(history()[0].data.models.length, 2);
+  assert.equal(history()[0].reset, true);
+  await app.controller.refresh();
+  assert.equal(history().length, 1);
+  await app.update({ ...selected, selection: { mode: 'desktop', id: 'second' }, summary: { ...structuredClone(summary), sessionId: 'second' } });
+  assert.equal(history().at(-1).reset, true);
+  await app.update({ status: 'waiting', summary: null, selection: { mode: 'desktop', id: null } });
+  assert.equal(app.state().visible, false);
+  assert.equal(history().at(-1).data, null);
+  await app.update(selected);
+  assert.equal(app.state().visible, true);
 });

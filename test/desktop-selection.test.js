@@ -29,6 +29,57 @@ function activityLine(id, active, time) {
     + ' conversationId=' + id + ' resumeState=resumed streamRole=owner\n';
 }
 
+test('a live desktop route wins over streams, tracks navigation and clears on the home page', async t => {
+  const root = temp(t);
+  const db = new DatabaseSync(path.join(root, '.codex-global-state.sqlite'));
+  const selection = new CodexSelection({ codexHome: root, logsRoot: root });
+  try {
+    db.exec('PRAGMA journal_mode=WAL; CREATE TABLE settings(scope TEXT PRIMARY KEY, key TEXT, value TEXT)');
+    const write = db.prepare("INSERT OR REPLACE INTO settings VALUES(?, 'desktop-last-route-v1', ?)");
+    const route = (value, scope = 'electron-owner-atoms:a') => write.run(scope, JSON.stringify({ route: value }));
+    fs.writeFileSync(path.join(root, 'codex-desktop-test-123-t0-i1-120000-0.log'), viewLine(idB));
+    route('/local/' + idA + '?selected=1');
+    selection.setHostPid(123);
+    assert.equal((await selection.poll()).id, idA);
+    assert.equal(selection.routeChanged(), false);
+    route('/local/' + idB);
+    assert.equal(selection.routeChanged(), true);
+    assert.equal((await selection.poll()).id, idB);
+    route('/');
+    assert.equal((await selection.poll()).id, null);
+    assert.equal(selection.routeChanged(), false);
+    route('/local/' + idA, 'electron-owner-atoms:b');
+    assert.equal((await selection.poll()).id, idB);
+  } finally { selection.close(); db.close(); }
+});
+
+test('utility-process activity belongs only to the current launch', async t => {
+  const logsRoot = temp(t);
+  const file = (launch, pid) => path.join(logsRoot, 'codex-desktop-' + launch + '-' + pid + '-t0-i1-120000-0.log');
+  fs.writeFileSync(file(idA, 123), '');
+  fs.writeFileSync(file(idA, 456), activityLine(idA, true, '2026-12-11T12:00:01.000Z'));
+  fs.writeFileSync(file(idB, 789), activityLine(idB, true, '2026-12-11T12:00:05.000Z'));
+  const selection = new CodexSelection({ logsRoot });
+  selection.setHostPid(123);
+  assert.equal((await selection.poll()).id, idA);
+  assert.equal(selection.logChanged(file(idA, 456), false), true);
+  fs.appendFileSync(file(idA, 456), activityLine(idB, true, '2026-12-11T12:00:06.000Z'));
+  assert.equal((await selection.poll()).id, idB);
+});
+
+test('managed startup never parses the last background conversation before selection', async t => {
+  const codexHome = temp(t);
+  fs.mkdirSync(path.join(codexHome, 'sessions'));
+  fs.copyFileSync(path.join(__dirname, 'fixtures/session-basic.jsonl'), path.join(codexHome, 'sessions', 'rollout-' + idA + '.jsonl'));
+  const service = createUsageService({ codexHome, desktopOnly: true, selection: new CodexSelection({ logsRoot: codexHome }) });
+  try {
+    assert.equal((await service.getSnapshot()).status, 'waiting');
+    service.setHostPid(123);
+    assert.equal((await service.getSnapshot()).transcriptPath, null);
+    assert.equal(service.reader.bytesRead, 0);
+  } finally { await service.close(); }
+});
+
 test('selection accepts successful desktop view requests and rejects background events', () => {
   const line = viewLine(idA);
   assert.equal(selectionFromLine(line).id, idA);

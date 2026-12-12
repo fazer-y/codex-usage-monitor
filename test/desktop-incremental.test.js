@@ -9,6 +9,7 @@ const { SessionReader } = require('../desktop/session-reader');
 const { createSessionAccumulator } = require('../lib/session');
 const { summarizeSessionFile } = require('./helpers/session-summary');
 const { costBreakdownForUsage } = require('../lib/pricing');
+const { historyForSummary } = require('../desktop/view-model');
 
 function directory(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-test-'));
@@ -26,6 +27,81 @@ function fixture(t) {
 }
 function line(value) { return JSON.stringify(value) + '\n'; }
 
+test('detailed usage and its lagging legacy mirror count once across turn changes and restarts', () => {
+  let acc = createSessionAccumulator('mixed.jsonl');
+  const add = (type, payload, timestamp = '2026-12-10T10:10:10Z') => acc.consumeLine(line({ type, payload, timestamp }));
+  const usage = n => ({ input_tokens: 100 * n, cached_input_tokens: 60 * n, output_tokens: 20 * n, total_tokens: 120 * n });
+  const mirror = { type: 'token_count', info: { total_token_usage: usage(1), last_token_usage: usage(1), model_context_window: 500 } };
+  add('session_meta', { id: 'child', session_id: 'parent' });
+  add('event_msg', { type: 'thread_settings_applied', thread_settings: { model: 'gpt-6.2-sol', service_tier: 'priority', reasoning_effort: 'max' } });
+  add('event_msg', { type: 'task_started', turn_id: 'first' });
+  for (const n of [1, 2, 2]) {
+    add('token_usage_record', { turn_id: 'first', usage: usage(1), thread_token_usage: usage(n) });
+    add('event_msg', mirror);
+  }
+  assert.equal(acc.snapshot().serviceTier, 'priority');
+  assert.equal(acc.snapshot().reasoningEffort, 'max');
+  acc = createSessionAccumulator('mixed.jsonl', JSON.parse(JSON.stringify(acc.checkpoint())));
+  add('event_msg', { type: 'task_started', turn_id: 'second' });
+  add('event_msg', mirror);
+  add('event_msg', { type: 'thread_settings_applied', thread_settings: { reasoning_effort: 'medium', service_tier: null } });
+  add('token_usage_record', { model: 'gpt-6.3-astra', turn_id: 'second', usage: usage(1), thread_token_usage: usage(3) });
+  const s = acc.snapshot();
+  assert.equal(s.sessionId, 'child');
+  assert.equal(s.modelName, 'GPT-6.3 Astra');
+  assert.equal(s.serviceTier, 'default');
+  assert.equal(s.reasoningEffort, 'medium');
+  assert.equal(s.contextUsedPercent, 20);
+  assert.equal(s.cost.complete, true);
+  assert.equal(s.requestCount, 3);
+  assert.equal(s.currentTurn.steps, 1);
+  assert.equal(s.models['gpt-6.2-sol'].requests, 2);
+  assert.equal(s.totalUsage.totalTokens, 360);
+});
+
+test('history groups local days and models, weights cache reads and preserves unknown prices', () => {
+  const acc = createSessionAccumulator('dates.jsonl');
+  const total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  acc.consumeLine(line({ type: 'session_meta', payload: { id: 'example' } }));
+  function add(timestamp, model, input, cached) {
+    const usage = { input_tokens: input, cached_input_tokens: cached, output_tokens: 10, total_tokens: input + 10 };
+    for (const key of Object.keys(total)) total[key] += usage[key];
+    acc.consumeLine(line({ type: 'token_usage_record', timestamp: new Date(timestamp).toISOString(),
+      payload: { turn_id: 'x', model, usage, thread_token_usage: total } }));
+  }
+  add('2026-12-10T23:59:59', 'gpt-6.2-sol', 100, 90);
+  const before = acc.snapshot();
+  add('2026-12-11T00:00:00', 'gpt-6.2-sol', 100, 50);
+  add('2026-12-11T00:01:00', 'gpt-6.3-astra', 900, 90);
+  add('2026-12-12T00:01:00', 'future-model', 200, 0);
+  const s = acc.snapshot();
+  const history = historyForSummary(s, 'en');
+  assert.equal(Object.keys(before.daily).length, 1);
+  assert.deepEqual(history.dates.map(row => row.label), ['2026-12-12', '2026-12-11', '2026-12-10']);
+  assert.deepEqual(history.dates[1].children.map(row => row.label), ['GPT-6.3 Astra', 'GPT-6.2 Sol']);
+  assert.match(history.dates[1].detail, /140 cached \(14%\)/);
+  assert.equal(history.dates[0].price, '—');
+  assert.equal(history.models.find(row => row.label === 'GPT-6.2 Sol').tokens, 220);
+  assert.match(historyForSummary(s, 'zh-CN').models[0].detail, /次请求/);
+  const sum = rows => rows.reduce((count, item) => count + item.tokens, 0);
+  assert.equal(sum(history.models), s.totalUsage.totalTokens);
+  assert.equal(sum(history.dates), s.totalUsage.totalTokens);
+  for (const day of history.dates) assert.equal(sum(day.children), day.tokens);
+  const checkpoint = acc.checkpoint();
+  assert.deepEqual(historyForSummary(createSessionAccumulator('dates.jsonl', checkpoint).snapshot(), 'en'), history);
+  assert.throws(() => createSessionAccumulator('dates.jsonl', { ...checkpoint, timeZone: 'Other' }), /checkpoint/);
+});
+
+test('large unrelated records do not hide accounting or tool calls across read boundaries', async t => {
+  const file = fixture(t);
+  const body = 'x'.repeat(620000);
+  fs.appendFileSync(file, line({ type: 'response_item', payload: { type: 'message', content: body } }) +
+    line({ type: 'response_item', payload: { type: 'function_call', arguments: body, call_id: 'large' } }));
+  const result = await new SessionReader().read(file);
+  assert.equal(result.toolCallCount, 1);
+  assert.deepEqual(result, await summarizeSessionFile(file));
+});
+
 test('incremental reads match the full parser and reuse unchanged snapshots', async t => {
   const file = fixture(t);
   const reader = new SessionReader();
@@ -34,6 +110,21 @@ test('incremental reads match the full parser and reuse unchanged snapshots', as
   const bytes = reader.bytesRead;
   assert.strictEqual(await reader.read(file), first);
   assert.equal(reader.bytesRead, bytes);
+});
+
+test('fork counters exclude the inherited parent balance and unrelated thread records', () => {
+  let acc = createSessionAccumulator('fork.jsonl');
+  acc.consumeLine(line({ type: 'session_meta', payload: { id: 'fork', forked_from_id: 'base' } }));
+  const use = (thread, total) => acc.consumeLine(line({ type: 'token_usage_record', payload: {
+    model: 'gpt-6.3-astra', turn_id: 't', thread_id: thread, usage: { input_tokens: 1000, total_tokens: 1000 },
+    thread_token_usage: { input_tokens: total, total_tokens: total } } }));
+  use('base', 100000);
+  use('fork', 101000);
+  acc = createSessionAccumulator('fork.jsonl', JSON.parse(JSON.stringify(acc.checkpoint())));
+  use('fork', 102000);
+  assert.equal(acc.snapshot().totalUsage.totalTokens, 2000);
+  assert.equal(acc.snapshot().kind, 'fork');
+  assert.equal(acc.snapshot().cost.usd, 0.016);
 });
 
 test('partial UTF-8 records are retained until complete and only new bytes are read', async t => {

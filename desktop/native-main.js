@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { createUsageService } = require('./usage-service');
-const { snapshotToViewModel } = require('./view-model');
+const { snapshotToViewModel, historyForSummary } = require('./view-model');
 const { observeCodexWindow } = require('./window-observer');
 const { CodexTheme } = require('./theme');
 const { createDetailAutoCollapse } = require('./detail-auto-collapse');
@@ -40,13 +40,29 @@ function createNativeController({ send, service, userData, observerFactory = obs
   let refreshTask = null;
   let refreshAgain = false;
   let latest = null;
+  let summary = null;
+  let lastHistory = null;
+  let historyLocale = null;
+  let historySession = null;
   let revealUntil = 0;
+  let revealTimer = null;
+  let idle = false;
   let uiSignature = '';
   let snapshotSignature = '';
   let themeSignature = '';
   let previousHostPid = null;
+  let resolveHost;
+  const firstHost = new Promise(resolve => { resolveHost = resolve; });
   const collapse = createDetailAutoCollapse(() => { expanded = false; synchronize(); });
-  const lifecycle = createManagedLifecycle(() => close(), lifecycleOptions);
+  const lifecycle = createManagedLifecycle(() => close(true), lifecycleOptions);
+
+  function reveal() {
+    folded = false;
+    revealUntil = now() + 10000;
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(synchronize, 10000);
+    revealTimer.unref?.();
+  }
 
   function save() {
     try {
@@ -76,8 +92,10 @@ function createNativeController({ send, service, userData, observerFactory = obs
     const layout = folded ? { bounds: foldedBounds(anchor, work, rightEdge), detailsBelow }
       : expandedBounds(anchor, expanded, work, placement.edge === 'top' || detailsBelow);
     detailsBelow = layout.detailsBelow;
-    const visible = !docked || !host?.found || (!host.minimized
-      && (host.active || host.foregroundPid === native.pid || now() < revealUntil));
+    const showing = now() < revealUntil;
+    const visible = !docked || (host?.found
+      ? !host.minimized && (showing || (!idle && (host.active || host.foregroundPid === native.pid)))
+      : showing || !lifecycleOptions.managed);
     const state = { bounds: Object.fromEntries(Object.entries(layout.bounds).map(([key, value]) => [key, Math.round(value * scale)])),
       docked, folded, expanded: expanded && !folded, detailsBelow,
       visible, topmost: Boolean(docked && host?.found), scale };
@@ -85,9 +103,20 @@ function createNativeController({ send, service, userData, observerFactory = obs
     if (signature !== uiSignature) { uiSignature = signature; send({ event: 'window', data: state }); }
   }
 
+  function updateHistory() {
+    if (!expanded || !latest || (lastHistory === summary?.daily && historyLocale === latest.locale)) return;
+    lastHistory = summary?.daily;
+    historyLocale = latest.locale;
+    const reset = historySession !== summary?.sessionId;
+    historySession = summary?.sessionId;
+    send({ event: 'history', reset, data: historyForSummary(summary, latest.locale) });
+  }
+
   function updateHost(value) {
+    if (stopped) return;
+    resolveHost();
     host = value;
-    lifecycle.setHostPresent(value.found);
+    if (!value.unavailable) lifecycle.setHostPresent(value.found);
     if (value.found && value.pid !== previousHostPid) {
       previousHostPid = value.pid;
       service.setHostPid(value.pid);
@@ -99,35 +128,62 @@ function createNativeController({ send, service, userData, observerFactory = obs
   function refresh() {
     if (stopped) return Promise.resolve(latest);
     if (refreshTask) { refreshAgain = true; return refreshTask; }
-    refreshTask = service.getSnapshot().then(snapshot => {
+    refreshTask = (async () => {
+      let snapshot;
+      do {
+        refreshAgain = false;
+        snapshot = await service.getSnapshot(id => {
+          if (summary && summary.sessionId !== id) { idle = true; synchronize(); }
+        });
+        // A second navigation can arrive during a cold read. All callers await
+        // the most recent selection, including a concurrent MCP request.
+      } while (!stopped && (refreshAgain || (service.isCurrent && !service.isCurrent(snapshot))));
+      if (stopped) return latest;
+      idle = snapshot.selection?.mode === 'desktop' && !snapshot.selection.id;
+      synchronize();
       const key = snapshot.selection?.mode === 'desktop' ? snapshot.selection.id + ':' + snapshot.selection.viewedAt
         : snapshot.summary?.sessionId || snapshot.transcriptPath || 'waiting';
       const palette = theme.forView(key, native?.systemDark || false, native?.locale || 'en');
       const t = translator(palette.locale);
       const translated = { ...palette, labels: Object.fromEntries(['showStrip', 'dockTitlebar', 'refresh', 'quit',
-        'detach', 'expandDetails', 'collapseDetails', 'foldStrip', 'expandStrip', 'dragStrip', 'fastMode'].map(key => [key, t(key)])) };
+        'detach', 'expandDetails', 'collapseDetails', 'foldStrip', 'expandStrip', 'dragStrip', 'fastMode',
+        'overview', 'byModel', 'byDate', 'localDates', 'noHistory'].map(key => [key, t(key)])) };
       const nextTheme = JSON.stringify(translated);
       if (nextTheme !== themeSignature) { themeSignature = nextTheme; send({ event: 'theme', data: translated }); }
       latest = snapshotToViewModel(snapshot, now(), palette.locale);
+      summary = snapshot.summary;
       latest.activeTurnStartedAt = snapshot.summary?.currentTurn?.status === 'active' ? snapshot.summary.currentTurn.startedAt : null;
       const signature = JSON.stringify({ ...latest, generatedAt: null });
       if (signature !== snapshotSignature) { snapshotSignature = signature; send({ event: 'snapshot', data: latest }); }
+      updateHistory();
       return latest;
-    }).catch(error => { console.error('Usage refresh: ' + error.message); return latest; }).finally(() => {
+    })().catch(error => { console.error('Usage refresh: ' + error.message); return latest; }).finally(() => {
       refreshTask = null;
       if (refreshAgain && !stopped) { refreshAgain = false; setImmediate(refresh); }
     });
     return refreshTask;
   }
 
+  async function bridgeSnapshot() {
+    if (!host && lifecycleOptions.managed) {
+      let timeout;
+      try { await Promise.race([firstHost, new Promise(resolve => { timeout = setTimeout(resolve, 1000); })]); }
+      finally { clearTimeout(timeout); }
+    }
+    return refresh();
+  }
+
   async function start(value) {
     native = value;
-    if (process.argv.includes('--show')) { folded = false; revealUntil = now() + 10000; }
+    if (process.argv.includes('--show')) reveal();
+    synchronize();
     pricing = pricingFactory({ file: path.join(userData, 'pricing.json'), fetch });
     await pricing.load();
-    bridge = bridgeFactory({ address: monitorAddress(userData), getSnapshot: refresh,
+    if (stopped) return;
+    bridge = bridgeFactory({ address: monitorAddress(userData), getSnapshot: bridgeSnapshot,
       onConnectionsChanged: count => lifecycle.setConnections(count) });
     await bridge.listen();
+    if (stopped) return;
     observer = observerFactory(updateHost, error => console.error('Window observer: ' + error.message));
     service.start(refresh);
     await refresh();
@@ -136,13 +192,18 @@ function createNativeController({ send, service, userData, observerFactory = obs
   }
 
   async function receive(value) {
-    if (value.method === 'ready') return start(value.data);
+    if (value.method === 'ready' && !native && !stopped) {
+      try { await start(value.data); }
+      catch (error) { console.error('Monitor initialization: ' + error.message); await close(); }
+      return;
+    }
     if (stopped || !native) return;
-    if (value.method === 'show') { folded = false; revealUntil = now() + 10000; }
+    if (value.method === 'show') reveal();
     else if (value.method === 'refresh') await refresh();
     else if (value.method === 'expanded') {
       expanded = typeof value.value === 'boolean' ? value.value && !folded : !expanded && !folded;
       collapse.setExpanded(expanded);
+      updateHistory();
     } else if (value.method === 'folded') {
       folded = value.value === true;
       if (folded) { expanded = false; collapse.setExpanded(false); }
@@ -159,17 +220,19 @@ function createNativeController({ send, service, userData, observerFactory = obs
         const match = snapPlacement(anchor, normalize(host, host.scale || 1));
         if (match) { placement = match; docked = true; }
       }
-    } else if (value.method === 'quit') return close();
+    } else if (value.method === 'quit') return close(true);
     synchronize();
     if (['docked', 'folded', 'dragged', 'show'].includes(value.method)) save();
   }
 
-  async function close() {
+  async function close(userRequested = false) {
     if (stopped) return;
     stopped = true;
+    resolveHost();
+    clearTimeout(revealTimer);
     save();
     observer?.close();
-    bridge?.close();
+    bridge?.close(userRequested);
     pricing?.close();
     lifecycle.close();
     collapse.close();
@@ -185,7 +248,7 @@ if (require.main === module) {
   const userData = process.env.CODEX_USAGE_MONITOR_USER_DATA
     || path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Codex Usage Monitor');
   const controller = createNativeController({ userData,
-    service: createUsageService({ cacheDirectory: path.join(userData, 'session-cache') }),
+    service: createUsageService({ desktopOnly: true, cacheDirectory: path.join(userData, 'session-cache') }),
     send: value => process.stdout.write(JSON.stringify(value) + '\n'), onExit: () => process.exit(0) });
   const input = readline.createInterface({ input: process.stdin });
   input.on('line', line => {

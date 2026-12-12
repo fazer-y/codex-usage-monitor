@@ -42,6 +42,11 @@ internal sealed class MonitorWindow : Window
     private readonly StackPanel metrics = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel rows = new StackPanel();
+    private readonly Button[] tabs = new Button[3];
+    private ScrollViewer scroller;
+    private int page;
+    private string openDay;
+    private Dictionary<string, object> history = new Dictionary<string, object>();
     private readonly Border details = new Border();
     private readonly TextBlock title = new TextBlock(), effort = new TextBlock(), conversation = new TextBlock(), footer = new TextBlock(), cost = new TextBlock();
     private readonly Border effortBadge = new Border();
@@ -64,7 +69,8 @@ internal sealed class MonitorWindow : Window
         SourceInitialized += delegate {
             handle = new WindowInteropHelper(this).Handle;
         };
-        Loaded += delegate { StartBackend(node, args); };
+        panel.Visibility = Visibility.Hidden;
+        Loaded += delegate { if (backend == null) StartBackend(node, args); };
         Activated += delegate { Send("focus", true); };
         Deactivated += delegate { Send("focus", false); };
         SizeChanged += delegate { AdaptMetrics(); };
@@ -72,7 +78,7 @@ internal sealed class MonitorWindow : Window
             if (!stopping) { e.Cancel = true; Send("folded", true); }
         };
         Closed += delegate { elapsedTimer.Stop(); if (backend != null && !backend.HasExited) { try { backend.StandardInput.Close(); if (!backend.WaitForExit(4000)) backend.Kill(); } catch (InvalidOperationException) { } } };
-        elapsedTimer.Tick += delegate { UpdateElapsed(); };
+        elapsedTimer.Tick += delegate { if (IsVisible) UpdateElapsed(); };
         elapsedTimer.Start();
     }
 
@@ -121,6 +127,11 @@ internal sealed class MonitorWindow : Window
                 colors = Json.Map(Json.Get(data, "colors")); labels = Json.Map(Json.Get(data, "labels"));
                 SetColors(); ApplyColors(); BuildContextMenu(); if (latest != null) Render(latest); break;
             case "snapshot": latest = data; if (!folded) Render(data); break;
+            case "history":
+                history = data;
+                if (Json.Flag(value, "reset")) { openDay = null; scroller.ScrollToTop(); }
+                if (expanded && page != 0) RenderDetails();
+                break;
             case "window": ApplyWindow(data); break;
             case "quit": stopping = true; Close(); break;
         }
@@ -171,17 +182,31 @@ internal sealed class MonitorWindow : Window
         DockPanel.SetDock(header, Dock.Top); body.Children.Add(header);
         var bottom = new StackPanel { Margin = new Thickness(0, 8, 0, 0) }; cost.FontSize = 10; footer.FontSize = 10; footer.TextWrapping = TextWrapping.Wrap; bottom.Children.Add(cost); bottom.Children.Add(footer);
         DockPanel.SetDock(bottom, Dock.Bottom); body.Children.Add(bottom);
-        body.Children.Add(CreateDetailsScroller());
+        var pages = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 3, MaxWidth = 306,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 6) };
+        for (int i = 0; i < tabs.Length; i++) {
+            int index = i;
+            var tab = new Button { Height = 23, FontSize = 11, BorderThickness = new Thickness(), Template = FlatTemplate(true) };
+            tab.Click += delegate { SelectPage(index); };
+            tab.MouseEnter += delegate { tab.Background = soft; };
+            tab.MouseLeave += delegate { tab.Background = page == index ? soft : Brushes.Transparent; };
+            tabs[i] = tab; pages.Children.Add(tab);
+        }
+        DockPanel.SetDock(pages, Dock.Top); body.Children.Add(pages);
+        scroller = CreateDetailsScroller(); body.Children.Add(scroller);
         details.Child = body; details.Visibility = Visibility.Collapsed;
         Grid.SetRow(details, 1); layout.Children.Add(strip); layout.Children.Add(details); panel.Child = layout; Content = panel;
         panel.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
             if (expanded && IsWithin(e.OriginalSource as DependencyObject, details)) return;
             DependencyObject item = e.OriginalSource as DependencyObject;
             while (item != null) { if (item is Button || item is TextBox) return; item = FindParentElement(item); }
+            NativeRect original;
+            if (!GetWindowRect(handle, out original) || e.LeftButton != MouseButtonState.Pressed) return;
             dragging = true;
             try { DragMove(); } finally {
-                dragging = false; NativeRect bounds; GetWindowRect(handle, out bounds);
-                Send(new { method = "dragged", data = new { scale = Scale(), bounds = new { x = bounds.Left, y = bounds.Top, width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top } } });
+                dragging = false; NativeRect bounds;
+                if (GetWindowRect(handle, out bounds) && (original.Left != bounds.Left || original.Top != bounds.Top))
+                    Send(new { method = "dragged", data = new { scale = Scale(), bounds = new { x = bounds.Left, y = bounds.Top, width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top } } });
             }
         };
         ApplyColors();
@@ -236,16 +261,46 @@ internal sealed class MonitorWindow : Window
     private Button Button(string geometry, Action action)
     {
         var button = new Button { Width = 21, Height = 24, Padding = new Thickness(2), BorderThickness = new Thickness(), Background = Brushes.Transparent, Content = Glyph(geometry, muted, 14, 14) };
+        button.Template = FlatTemplate(true);
+        button.MouseEnter += delegate { button.Background = soft; }; button.MouseLeave += delegate { button.Background = Brushes.Transparent; };
+        button.Click += delegate { action(); }; return button;
+    }
+
+    private static ControlTemplate FlatTemplate(bool center)
+    {
         var template = new ControlTemplate(typeof(Button));
         var border = new FrameworkElementFactory(typeof(Border)); border.SetValue(Border.CornerRadiusProperty, new CornerRadius(5)); border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
         border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        var presenter = new FrameworkElementFactory(typeof(ContentPresenter)); presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center); presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center); border.AppendChild(presenter); template.VisualTree = border;
-        button.MouseEnter += delegate { button.Background = soft; }; button.MouseLeave += delegate { button.Background = Brushes.Transparent; };
-        button.Template = template; button.Click += delegate { action(); }; return button;
+        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(HorizontalAlignmentProperty, center ? HorizontalAlignment.Center : HorizontalAlignment.Stretch);
+        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(presenter); template.VisualTree = border;
+        return template;
+    }
+
+    private void SelectPage(int index)
+    {
+        if (page == index) return;
+        page = index;
+        scroller.ScrollToTop();
+        StyleTabs();
+        RenderDetails();
+    }
+
+    private void StyleTabs()
+    {
+        var names = new[] { T("overview", "Overview"), T("byModel", "Models"), T("byDate", "Dates") };
+        for (int i = 0; i < tabs.Length; i++) {
+            tabs[i].Content = new TextBlock { Text = names[i], Margin = new Thickness(7, 0, 7, 0),
+                Foreground = page == i ? accent : ink, FontWeight = page == i ? FontWeights.SemiBold : FontWeights.Normal };
+            tabs[i].Background = page == i ? soft : Brushes.Transparent;
+            AutomationProperties.SetName(tabs[i], names[i]);
+        }
     }
 
     private void ApplyColors()
     {
+        StyleTabs();
         Resources["MonitorScrollThumb"] = muted;
         var fill = surface.Clone(); fill.Opacity = expanded && !folded ? 0.94 : 0.88;
         panel.Background = fill; panel.BorderBrush = line; title.Foreground = ink; effort.Foreground = accent; effortBadge.Background = soft;
@@ -284,34 +339,96 @@ internal sealed class MonitorWindow : Window
     private void RenderDetails()
     {
         if (latest == null) return;
-        string signature = Json.Encode(new object[] { Json.Get(latest, "conversationTitle"), Json.Get(latest, "rows"), Json.Get(latest, "cost"), Json.Get(latest, "footer"), Json.Encode(colors) });
+        string section = page == 1 ? "models" : "dates";
+        object items = page == 0 ? Json.Get(latest, "rows") : Json.Get(history, section);
+        string signature = Json.Encode(new object[] { page, openDay, Json.Get(latest, "conversationTitle"), items,
+            Json.Get(latest, "cost"), Json.Get(latest, "footer"), Json.Get(history, "total"), colors });
         if (signature == lastDetails) return; lastDetails = signature;
-        conversation.Text = Json.Text(latest, "conversationTitle", "Current conversation"); cost.Text = Json.Text(latest, "cost"); footer.Text = Json.Text(latest, "footer"); rows.Children.Clear();
-        foreach (object item in (Json.Get(latest, "rows") as IEnumerable) ?? new object[0]) {
+        conversation.Text = Json.Text(latest, "conversationTitle", "Current conversation");
+        conversation.ToolTip = conversation.Text;
+        cost.Text = page == 0 ? Json.Text(latest, "cost") : Json.Text(history, "total");
+        cost.TextWrapping = TextWrapping.Wrap;
+        footer.Text = page == 0 ? Json.Text(latest, "footer") : page == 2 ? T("localDates", "Local dates") + " · API Standard" : "API Standard";
+        rows.Children.Clear();
+        foreach (object item in (items as IEnumerable) ?? new object[0]) {
+            if (page != 0) { AddHistoryRow(Json.Map(item), false); continue; }
             var data = Json.Map(item); var row = new Grid { Margin = new Thickness(0, 4, 0, 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) }); row.ColumnDefinitions.Add(new ColumnDefinition());
             row.Children.Add(new TextBlock { Text = Json.Text(data, "label"), Foreground = muted, TextWrapping = TextWrapping.Wrap });
             var text = new TextBlock { Text = Json.Text(data, "value"), Foreground = ink, TextWrapping = TextWrapping.Wrap }; Grid.SetColumn(text, 1); row.Children.Add(text); rows.Children.Add(row);
         }
+        if (page != 0 && rows.Children.Count == 0)
+            rows.Children.Add(new TextBlock { Text = T("noHistory", "Waiting for the first request"), Foreground = muted, TextWrapping = TextWrapping.Wrap });
+    }
+
+    private void AddHistoryRow(Dictionary<string, object> item, bool nested)
+    {
+        string label = Json.Text(item, "label");
+        bool day = Json.Get(item, "children") is IEnumerable;
+        var card = new StackPanel { Margin = new Thickness(nested ? 22 : 4, 4, 4, 5), ToolTip = Json.Text(item, "tooltip") };
+        var head = new WrapPanel();
+        if (day) head.Children.Add(Glyph(openDay == label ? "M6,9 L12,15 L18,9" : "M9,6 L15,12 L9,18", accent, 14, 14));
+        head.Children.Add(new TextBlock { Text = label, Foreground = ink, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) });
+        head.Children.Add(new TextBlock { Text = Json.Text(item, "value") + "  ·  " + Json.Text(item, "price"), Foreground = accent, FontWeight = FontWeights.SemiBold });
+        card.Children.Add(head);
+        card.Children.Add(new TextBlock { Text = Json.Text(item, "detail"), Foreground = muted,
+            Margin = new Thickness(0, 2, 0, 3), TextWrapping = TextWrapping.Wrap, FontSize = 10.5 });
+        if (!nested) {
+            double share = Math.Max(0, Math.Min(1, Json.Number(item, "share")));
+            var track = new Grid { Height = 2, Background = soft };
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(share, GridUnitType.Star) });
+            track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1 - share, GridUnitType.Star) });
+            track.Children.Add(new Border { Background = accent, CornerRadius = new CornerRadius(1) });
+            card.Children.Add(track);
+        }
+        if (!day) { rows.Children.Add(card); return; }
+        var toggle = new Button { Content = card, Template = FlatTemplate(false), Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        AutomationProperties.SetName(toggle, label);
+        toggle.MouseEnter += delegate { toggle.Background = soft; };
+        toggle.MouseLeave += delegate { toggle.Background = Brushes.Transparent; };
+        toggle.Click += delegate { openDay = openDay == label ? null : label; RenderDetails(); };
+        rows.Children.Add(toggle);
+        if (openDay == label) foreach (object child in (IEnumerable)Json.Get(item, "children")) AddHistoryRow(Json.Map(child), true);
     }
 
     private void AdaptMetrics()
     {
         if (folded) return;
-        title.MaxWidth = Math.Max(0, Math.Min(172, ActualWidth - 154));
-        model.Measure(new Size(Double.PositiveInfinity, StripRowHeight));
-        double budget = Math.Max(0, ActualWidth - model.DesiredSize.Width - 77), used = 0; bool full = false;
+        FitMetrics(ActualWidth);
+    }
+
+    private void FitMetrics(double width)
+    {
+        // Measure badges, buttons and padding before allocating the title and counters.
+        effortBadge.Visibility = width >= 230 && effort.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bolt.Visibility = width >= 210 && latest != null && Json.Flag(latest, "fastMode") ? Visibility.Visible : Visibility.Collapsed;
+        var limit = new Size(Double.PositiveInfinity, StripRowHeight);
+        actions.Measure(limit);
+        double available = Math.Max(0, width - actions.DesiredSize.Width - 16);
+        // WPF may reuse a parent panel's previous measurement until layout runs.
+        // Measure each changed child before deciding which metrics fit this frame.
+        effort.Measure(limit);
+        foreach (FrameworkElement child in model.Children) {
+            if (child == title) continue;
+            child.Measure(limit);
+            available -= child.DesiredSize.Width;
+        }
+        title.MaxWidth = Math.Max(0, Math.Min(172, available - title.Margin.Right));
+        title.Measure(limit);
+        double budget = available - title.DesiredSize.Width;
         foreach (var item in metricItems) {
-            item.Panel.Visibility = Visibility.Visible; item.Panel.Measure(new Size(Double.PositiveInfinity, StripRowHeight));
-            used += item.Panel.DesiredSize.Width; full = full || used > budget;
-            item.Panel.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
+            item.Name.Measure(limit); item.Value.Measure(limit);
+            double space = item.Name.DesiredSize.Width + item.Value.DesiredSize.Width
+                + item.Panel.Margin.Left + item.Panel.Margin.Right;
+            item.Panel.Visibility = space <= budget ? Visibility.Visible : Visibility.Collapsed;
+            if (space <= budget) budget -= space;
         }
     }
 
     private void ApplyWindow(Dictionary<string, object> data)
     {
         bool wasFolded = folded; folded = Json.Flag(data, "folded"); expanded = Json.Flag(data, "expanded"); docked = Json.Flag(data, "docked"); detailsBelow = Json.Flag(data, "detailsBelow");
-        panel.Child = folded ? (UIElement)restoreButton : layout;
+        if (wasFolded != folded) panel.Child = folded ? (UIElement)restoreButton : layout;
         details.Visibility = expanded && !folded ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetRow(strip, detailsBelow ? 0 : 1); Grid.SetRow(details, detailsBelow ? 1 : 0);
         layout.RowDefinitions[0].Height = detailsBelow ? new GridLength(StripRowHeight) : new GridLength(1, GridUnitType.Star);
@@ -323,6 +440,7 @@ internal sealed class MonitorWindow : Window
             SetWindowPos(handle, Json.Flag(data, "topmost") ? new IntPtr(-1) : new IntPtr(-2),
                 (int)Json.Number(bounds, "x"), (int)Json.Number(bounds, "y"), (int)Json.Number(bounds, "width", StripWidth), (int)Json.Number(bounds, "height", StripHeight), 0x0010);
         }
+        panel.Visibility = Visibility.Visible;
         if (Json.Flag(data, "visible")) { if (!IsVisible) Show(); } else if (IsVisible && !dragging) Hide();
         ApplyColors(); if (wasFolded && !folded && latest != null) Render(latest); if (expanded) RenderDetails();
     }
@@ -334,8 +452,9 @@ internal sealed class MonitorWindow : Window
         if (!DateTimeOffset.TryParse(Json.Text(latest, "activeTurnStartedAt"), out started)) return;
         var item = metricItems.FirstOrDefault(metric => metric.Kind == "elapsed"); if (item == null) return;
         var duration = DateTimeOffset.UtcNow - started; if (duration.TotalSeconds < 0) return;
-        item.Value.Text = duration.TotalHours >= 1 ? ((int)duration.TotalHours) + "h" + duration.Minutes.ToString("00") + "m"
+        string elapsed = duration.TotalHours >= 1 ? ((int)duration.TotalHours) + "h" + duration.Minutes.ToString("00") + "m"
             : duration.TotalMinutes >= 1 ? ((int)duration.TotalMinutes) + "m" + duration.Seconds.ToString("00") + "s" : duration.TotalSeconds.ToString("0") + "s";
+        if (elapsed != item.Value.Text) { item.Value.Text = elapsed; AdaptMetrics(); }
     }
 
     private void BuildContextMenu()

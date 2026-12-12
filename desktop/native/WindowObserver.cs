@@ -47,6 +47,15 @@ internal static class WindowObserver
         finally { CloseHandle(process); }
     }
 
+    private static bool IsMainWindow(IntPtr window)
+    {
+        Rect rect;
+        return window != IntPtr.Zero && GetWindow(window, 4) == IntPtr.Zero && IsWindowVisible(window)
+            && GetWindowRect(window, out rect)
+            && (IsIconic(window) || (rect.Right - rect.Left >= 320 && rect.Bottom - rect.Top >= 200))
+            && IsCodex(window);
+    }
+
     private static IntPtr FindCodex()
     {
         IntPtr selected = IntPtr.Zero;
@@ -54,8 +63,7 @@ internal static class WindowObserver
         EnumWindows(delegate(IntPtr window, IntPtr parameter)
         {
             Rect rect;
-            if (IsWindowVisible(window) && GetWindow(window, 4) == IntPtr.Zero
-                && IsCodex(window) && GetWindowRect(window, out rect))
+            if (IsMainWindow(window) && GetWindowRect(window, out rect))
             {
                 long area = (long)(rect.Right - rect.Left) * (rect.Bottom - rect.Top);
                 if (area > largest) { selected = window; largest = area; }
@@ -85,11 +93,12 @@ internal static class WindowObserver
             if (foreground != previousForeground)
             {
                 previousForeground = foreground;
-                if (foreground != IntPtr.Zero && foreground != host && GetWindow(foreground, 4) == IntPtr.Zero && IsCodex(foreground)) host = foreground;
+                if (foreground != host && IsMainWindow(foreground)) host = foreground;
             }
             if ((!IsWindow(host) || !IsWindowVisible(host)) && clock.ElapsedMilliseconds - lastSearch >= 1000)
             {
-                host = FindCodex();
+                IntPtr next = FindCodex();
+                if (next != IntPtr.Zero || !IsWindow(host) || !IsCodex(host)) host = next;
                 lastSearch = clock.ElapsedMilliseconds;
             }
             uint foregroundPid;
@@ -105,7 +114,7 @@ internal static class WindowObserver
                 uint dpi = 96; try { dpi = GetDpiForWindow(host); } catch (EntryPointNotFoundException) { }
                 value = "{\"found\":true,\"pid\":" + pid + ",\"handle\":\"" + host.ToInt64()
                     + "\",\"foregroundPid\":" + foregroundPid + ",\"active\":" + (foreground == host ? "true" : "false")
-                    + ",\"minimized\":" + (IsIconic(host) ? "true" : "false")
+                    + ",\"minimized\":" + (IsIconic(host) || !IsWindowVisible(host) ? "true" : "false")
                     + ",\"x\":" + rect.Left + ",\"y\":" + rect.Top + ",\"width\":" + (rect.Right - rect.Left)
                     + ",\"height\":" + (rect.Bottom - rect.Top) + ",\"scale\":" + (dpi / 96.0).ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + ",\"workArea\":{\"x\":" + monitor.Work.Left + ",\"y\":" + monitor.Work.Top

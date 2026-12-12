@@ -2,6 +2,9 @@
 
 const messages = {
   en: {
+    overview: 'Overview', byModel: 'Models', byDate: 'Dates', noHistory: 'Waiting for the first request',
+    unknownDate: 'Unknown date', unassigned: 'Unattributed', historyCount: '{count} requests',
+    historyCache: '{tokens} cached ({percent})', localDates: 'Local dates', historyTotal: 'Session total',
     waiting: 'Waiting for a conversation', status: 'Status', readLocal: 'Reading local session statistics',
     waitingUsage: 'Waiting for usage', modelPending: 'Awaiting model',
     followCurrent: 'Following the current Codex conversation', recentActivity: 'Most recently active conversation',
@@ -32,6 +35,9 @@ const messages = {
     selectedLogMissing: 'Waiting for the selected conversation log.', noUsage: 'Waiting for usage in the selected conversation.',
   },
   'zh-CN': {
+    overview: '概览', byModel: '按模型', byDate: '按日期', noHistory: '等待首次请求',
+    unknownDate: '日期未知', unassigned: '未归属', historyCount: '{count} 次请求',
+    historyCache: '缓存 {tokens}（{percent}）', localDates: '本地日期', historyTotal: '会话合计',
     waiting: '等待会话', status: '状态', readLocal: '读取本地会话统计',
     waitingUsage: '等待用量', modelPending: '等待模型信息',
     followCurrent: '跟随 Codex 当前会话', recentActivity: '最近活动会话', currentConversation: '当前会话',
@@ -60,6 +66,9 @@ const messages = {
     selectedLogMissing: '等待当前会话的日志。', noUsage: '等待当前会话的用量记录。',
   },
   'zh-TW': {
+    overview: '概覽', byModel: '按模型', byDate: '按日期', noHistory: '等待首次請求',
+    unknownDate: '日期未知', unassigned: '未歸屬', historyCount: '{count} 次請求',
+    historyCache: '快取 {tokens}（{percent}）', localDates: '本機日期', historyTotal: '對話合計',
     waiting: '等待對話', status: '狀態', readLocal: '讀取本機對話統計',
     waitingUsage: '等待用量', modelPending: '等待模型資訊',
     followCurrent: '跟隨 Codex 目前對話', recentActivity: '最近使用的對話', currentConversation: '目前對話',

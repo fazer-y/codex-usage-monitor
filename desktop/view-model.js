@@ -1,7 +1,7 @@
 'use strict';
 
 const { formatTokens, formatUsd } = require('../lib/format');
-const { ratesForModel, pricingMetadata } = require('../lib/pricing');
+const { ratesForModel, pricingMetadata, sessionCost, modelDisplayName } = require('../lib/pricing');
 const { translator, resolveLocale } = require('./i18n');
 
 function snapshotToViewModel(snapshot, now = Date.now(), locale = 'en') {
@@ -24,8 +24,7 @@ function snapshotToViewModel(snapshot, now = Date.now(), locale = 'en') {
   const elapsed = turnDuration(turn, now);
   const total = summary.totalUsage;
   const cost = summary.cost;
-  const amount = cost?.usd ?? (cost?.knownUsd > 0 ? cost.knownUsd : null);
-  const price = amount != null ? (cost.complete ? '' : '≥') + formatUsd(amount) : '—';
+  const price = priceLabel(cost);
   const rates = ratesForModel(summary.model, summary.latestUsage.inputTokens);
   const outputSpeed = turn?.generation?.outputTokens > 0 && turn.generation.durationMs > 0
     ? turn.generation.outputTokens / (turn.generation.durationMs / 1000) : null;
@@ -47,7 +46,7 @@ function snapshotToViewModel(snapshot, now = Date.now(), locale = 'en') {
   if (turn?.toolCalls) rows.push({ label: t('toolDuration'), value: formatDuration(turn.toolDurationMs) });
   if (rates) rows.push({ label: t('requestRates'), value: t('rateSummary', {
     input: rates.input, cached: rates.cachedInput == null ? '—' : '$' + rates.cachedInput, output: rates.output }) });
-  if (cost?.breakdown && amount != null) {
+  if (cost?.breakdown && price !== '—') {
     const parts = cost.breakdown;
     rows.push({ label: t('costBreakdown'), value: t('costSummary', { input: formatUsd(parts.input), cached: formatUsd(parts.cachedInput),
       writes: formatUsd(parts.cacheWrite), output: formatUsd(parts.output) }) });
@@ -79,6 +78,44 @@ function snapshotToViewModel(snapshot, now = Date.now(), locale = 'en') {
   };
 }
 
+function priceLabel(cost) {
+  if (cost?.usd != null) return formatUsd(cost.usd);
+  return cost?.knownUsd > 0 ? '≥' + formatUsd(cost.knownUsd) : '—';
+}
+
+function historyForSummary(summary, locale) {
+  if (!summary) return null;
+  const t = translator(locale);
+  const totals = summary.totalUsage.totalTokens;
+  function row(label, models) {
+    const usage = Object.values(models);
+    const sum = key => usage.reduce((value, part) => value + (part[key] || 0), 0);
+    const input = sum('inputTokens'), cached = sum('cachedInputTokens'), output = sum('outputTokens');
+    const count = sum('requests'), tokens = sum('totalTokens');
+    const hit = percent(input ? cached * 100 / input : null);
+    function describe(format) {
+      return [t('tokenPair', { input: format(input), output: format(output) }),
+        t('historyCache', { tokens: format(cached), percent: hit }), t('historyCount', { count })].join(' · ');
+    }
+    return { label, tokens, share: totals ? tokens / totals : 0, value: formatTokens(tokens) + ' Token',
+      price: priceLabel(sessionCost(models)), detail: describe(formatTokens),
+      tooltip: tokens.toLocaleString(locale) + ' Token\n' + describe(n => n.toLocaleString(locale)) };
+  }
+  function groupModels(models) {
+    return Object.entries(models).map(([id, usage]) => {
+      const name = id === 'unattributed' || id === 'unknown' ? t('unassigned')
+        : id === summary.model && summary.modelName ? summary.modelName : modelDisplayName(id);
+      return row(name, { [id]: usage });
+    }).sort((a, b) => b.tokens - a.tokens);
+  }
+  const dates = Object.entries(summary.daily || {}).sort(([a], [b]) =>
+    a === 'unknown' ? 1 : b === 'unknown' ? -1 : b.localeCompare(a)).map(([day, models]) => ({
+      ...row(day === 'unknown' ? t('unknownDate') : day, models), children: groupModels(models),
+    }));
+  return { models: groupModels(summary.models || {}), dates,
+    total: t('historyTotal') + ' · ' + formatTokens(totals) + ' Token · API ' + priceLabel(summary.cost) };
+}
+
 function metric(kind, label, value, percent, description) { return { kind, label, value, percent, description }; }
 function percent(value) { return Number.isFinite(value) ? value.toFixed(1).replace(/\.0$/, '') + '%' : '—'; }
 
@@ -101,4 +138,4 @@ function formatDuration(ms) {
     : Math.floor(minutes / 60) + 'h' + String(minutes % 60).padStart(2, '0') + 'm';
 }
 
-module.exports = { snapshotToViewModel, formatDuration, turnDuration };
+module.exports = { snapshotToViewModel, historyForSummary, formatDuration, turnDuration };
