@@ -46,6 +46,49 @@ test('persisted session checkpoints skip original bytes after restart and consum
   assert.equal(next.bytesRead, Buffer.byteLength(extra));
 });
 
+test('concurrent readers publish complete checkpoints through separate temporary files', async t => {
+  const { file, cacheDirectory, reader } = await fixture(t);
+  const first = reader(), second = reader();
+  const [expected] = await Promise.all([first.read(file), second.read(file)]);
+  const write = t.mock.method(fs, 'writeFile');
+  await Promise.all([first.flush(), second.flush()]);
+  const names = write.mock.calls.map(call => call.arguments[0]);
+  assert.equal(names.length, 2);
+  assert.notEqual(names[0], names[1]);
+  assert.ok(names.every(name => path.dirname(name) === cacheDirectory && name.endsWith('.tmp')));
+  assert.deepEqual(await fs.readdir(cacheDirectory), [path.basename(first.cacheFile(file))]);
+  const warm = reader();
+  assert.deepEqual(await warm.read(file), expected);
+  assert.equal(warm.bytesRead, 0);
+});
+
+for (const stage of ['writeFile', 'rename']) {
+  test('failed cache ' + stage + ' cleans up its temporary file and allows retry', async t => {
+    const { file, cacheDirectory, reader } = await fixture(t);
+    const first = reader();
+    await first.read(file);
+    await first.flush();
+    const cache = first.cacheFile(file);
+    const original = await fs.readFile(cache, 'utf8');
+    await fs.appendFile(file, record({ type: 'compacted', payload: { window_id: 'next' } }));
+    const expected = await first.read(file);
+    const write = fs.writeFile;
+    const failure = t.mock.method(fs, stage, async (temp, data) => {
+      if (stage === 'writeFile') await write(temp, data.slice(0, 8));
+      throw new Error('Simulated cache failure.');
+    });
+    await first.flush();
+    assert.equal(failure.mock.callCount(), 1);
+    failure.mock.restore();
+    assert.deepEqual(await fs.readdir(cacheDirectory), [path.basename(cache)]);
+    assert.equal(await fs.readFile(cache, 'utf8'), original);
+    await first.flush();
+    const warm = reader();
+    assert.deepEqual(await warm.read(file), expected);
+    assert.equal(warm.bytesRead, 0);
+  });
+}
+
 test('partial UTF-8 and applied records without a newline survive restart', async t => {
   const { file, reader } = await fixture(t);
   const extra = Buffer.from(record({ type: 'response_item',
@@ -125,4 +168,41 @@ test('corrupt caches and replaced transcripts rebuild from the source', async t 
   await fs.rename(file, file + '.old');
   await fs.writeFile(file, record({ type: 'session_meta', payload: { id: 'new-session' } }));
   const third = reader(); assert.equal((await third.read(file)).sessionId, 'new-session');
+});
+
+test('large compaction markers survive incremental reads, restarts and upgrades from earlier checkpoints', async t => {
+  const { file, reader } = await fixture(t);
+  const at = '2026-06-30T03:06:00.000Z';
+  const compacted = record({ timestamp: at, type: 'compacted', payload: {
+    message: 'x'.repeat(620000), window_id: 'new', latest_token_usage_record: { thread_id: 'sess_basic' },
+  } });
+  const first = reader();
+  await first.read(file);
+  await fs.appendFile(file, compacted);
+  const original = await first.read(file);
+  assert.equal(original.compactionCount, 1);
+  assert.equal(original.contextRemainingTokens, null);
+  await first.flush();
+  const second = reader();
+  const item = record({ timestamp: at, ordinal: 12, type: 'event_msg', payload: {
+    type: 'item_completed', thread_id: 'sess_basic', item: { type: 'ContextCompaction', id: 'new-item' }, padding: 'x'.repeat(800),
+  } });
+  await fs.appendFile(file, item);
+  assert.deepEqual(await second.read(file), original);
+  assert.equal(second.bytesRead, Buffer.byteLength(item));
+  await second.flush();
+  const cache = first.cacheFile(file);
+  const previous = JSON.parse(await fs.readFile(cache, 'utf8'));
+  previous.accumulator.version = 3;
+  delete previous.accumulator.summary.compactionCount;
+  await fs.writeFile(cache, JSON.stringify(previous));
+  const rebuilt = reader();
+  assert.deepEqual(await rebuilt.read(file), original);
+  assert.equal(rebuilt.bytesRead, (await fs.stat(file)).size);
+  const onlyItem = record({ timestamp: '2026-06-30T03:07:00.000Z', type: 'event_msg', payload: {
+    type: 'item_completed', item: { type: 'ContextCompaction', id: 'second-item' }, padding: 'x'.repeat(800),
+  } });
+  await fs.appendFile(file, onlyItem);
+  assert.equal((await rebuilt.read(file)).compactionCount, 2);
+  assert.deepEqual(await rebuilt.read(file), await summarizeSessionFile(file));
 });

@@ -2,13 +2,13 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { createSessionAccumulator } = require('../lib/session');
 const { pricingRevision } = require('../lib/pricing');
 
 // Skip large message bodies, screenshots and command transcripts. Only skip
 // known non-accounting records with the canonical top-level rollout prefix.
-const UNRELATED = /^\{(?:"timestamp":"[^"]+",)?"type":"(?:world_state"|compacted"|response_item","payload":\{"type":"(?:message|reasoning|agent_message)"|event_msg","payload":\{"type":"(?:item_completed|agent_message|user_message)")/;
+const UNRELATED = /^\{(?:"timestamp":"[^"]+",)?(?:"ordinal":\d+,)?"type":"(?:world_state"|response_item","payload":\{"type":"(?:message|reasoning|agent_message)"|event_msg","payload":\{"type":"(?:agent_message|user_message)")/;
 
 function consumeCompleteLine(entry, fragment) {
   if (entry.pendingApplied) return;
@@ -113,7 +113,7 @@ class SessionReader {
       const cache = this.cacheFile(file);
       if ((await fs.stat(cache)).size > 16 * 1024 * 1024) return null;
       const value = JSON.parse(await fs.readFile(cache, 'utf8'));
-      if (value.version !== 1 || value.identity !== identity || !Number.isSafeInteger(value.offset) || value.offset < 0
+      if (value.version !== 1 || !value.accumulator || value.identity !== identity || !Number.isSafeInteger(value.offset) || value.offset < 0
           || value.offset > stat.size || !Number.isFinite(value.accessedAt) || value.accessedAt > now
           || now - value.accessedAt >= this.idleTtlMs
           || (value.offset === stat.size && value.mtimeMs !== stat.mtimeMs)) return null;
@@ -142,10 +142,15 @@ class SessionReader {
     const previous = this.writes.get(destination) || Promise.resolve();
     const task = previous.then(async () => {
       await fs.mkdir(this.cacheDirectory, { recursive: true });
-      // The strip and the sidebar can checkpoint the same file concurrently.
-      const temp = destination + '.' + process.pid + '.tmp';
-      await fs.writeFile(temp, text);
-      await fs.rename(temp, destination);
+      // Independent readers in a single process can checkpoint the same file.
+      const temp = destination + '.' + randomUUID() + '.tmp';
+      try {
+        await fs.writeFile(temp, text);
+        await fs.rename(temp, destination);
+      } catch (error) {
+        await fs.unlink(temp).catch(() => {});
+        throw error;
+      }
     }).catch(() => { entry.dirty = true; });
     this.writes.set(destination, task);
     task.finally(() => { if (this.writes.get(destination) === task) this.writes.delete(destination); });
