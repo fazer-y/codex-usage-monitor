@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "usage-monitor-desktop",
   "displayName": "Usage Monitor",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Customize live title-bar counters and compare conversation usage and model performance in the sidebar.",
   "author": { "name": "fazer-y", "url": "https://github.com/fazer-y" },
   "license": "MIT"

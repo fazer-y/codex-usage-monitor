@@ -1,6 +1,6 @@
 # Antigravity Usage Monitor
 
-[English](README.md) · [下载 Windows x64 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.0/antigravity-usage-monitor-setup-windows-x64.exe) · [更新说明](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.0)
+[English](README.md) · [下载 Windows x64 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe) · [更新说明](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.1)
 
 在 Antigravity 桌面端的标题栏实时查看 Token 用量、缓存命中率和生成速度。在侧栏比较不同模型，回看历史会话。插件随 Antigravity 启动，统计数据来自本机用量记录。
 
@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-1. 打开一次 Antigravity 桌面端，运行 [Windows 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.0/antigravity-usage-monitor-setup-windows-x64.exe)。安装程序会使用 Antigravity 自带的 Node.js。
+1. 打开一次 Antigravity 桌面端，运行 [Windows 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe)。安装程序会使用 Antigravity 自带的 Node.js。
 2. 打开一个会话。如果统计条还没出现，重新打开 Antigravity。
 3. 右键点击统计条，选择**自定义统计条**。可从 16 项指标中勾选并排序。窗口变窄时，排在前面的指标优先显示。
 
@@ -23,7 +23,7 @@
 打开 **Plugins → Usage Monitor**，或在侧面板的 **+** 菜单中选择 **Usage Monitor**。
 
 - **当前会话**展示本轮和整个会话的用量。点击**查看本会话的日期与模型明细**，可以比较同一会话中用过的各个模型。
-- **历史统计**支持按会话、项目、模型和日期范围筛选。点击日历中的日期或表格中的条目，可以进一步查看明细。
+- **历史统计**支持按会话、项目、模型和日期范围筛选。在筛选框内搜索后，点击**全选匹配项**可批量勾选搜索结果。点击**清空**可重置这项筛选。
 - **合并子代理**把子代理的用量计入主会话。点击**导出 CSV**，可按会话、日期和模型保存筛选后的用量明细。
 
 ![历史统计展示用量趋势、模型占比和可排序的会话列表](docs/assets/history-zh.png)

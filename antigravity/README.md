@@ -1,6 +1,6 @@
 # Antigravity Usage Monitor
 
-[简体中文](README.zh-CN.md) · [Download for Windows x64](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.0/antigravity-usage-monitor-setup-windows-x64.exe) · [Release notes](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.0)
+[简体中文](README.zh-CN.md) · [Download for Windows x64](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe) · [Release notes](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.1)
 
 Track token usage, cache hits, and generation speed in the Antigravity Desktop title bar. Open the sidebar to compare models and explore past conversations. The plugin reads local usage records and starts with Antigravity.
 
@@ -8,7 +8,7 @@ Track token usage, cache hits, and generation speed in the Antigravity Desktop t
 
 ## Quick start
 
-1. Open Antigravity Desktop once, then run the [Windows installer](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.0/antigravity-usage-monitor-setup-windows-x64.exe). Setup uses Antigravity’s bundled Node.js runtime.
+1. Open Antigravity Desktop once, then run the [Windows installer](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe). Setup uses Antigravity’s bundled Node.js runtime.
 2. Open a conversation. If the bar hasn't appeared, reopen Antigravity.
 3. Right-click the bar and select **Customize usage bar** to choose and reorder 16 metrics. The first items stay visible as the window narrows.
 
@@ -23,7 +23,7 @@ Drag the handle to dock the bar to another edge. Use the right arrow to collapse
 Open **Plugins → Usage Monitor** or choose **Usage Monitor** from the side panel’s **+** menu.
 
 - **Current chat** shows the current round and conversation totals. Select **See this chat by date and model** to compare all the models used in the conversation.
-- **History** lets you filter by conversation, project, model, and date range. Select a calendar day or a row in the table to narrow the report.
+- **History** lets you filter by conversation, project, model, and date range. Search in a filter and choose **Select matches** to add every match to your selection. **Clear all** resets that filter.
 - **Group subagents** rolls their usage into the parent conversation. **Export CSV** saves the filtered usage by conversation, day, and model.
 
 ![History with usage trends, model shares, and a sortable conversation table](docs/assets/history-en.png)

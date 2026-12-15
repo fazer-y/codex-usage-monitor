@@ -21,7 +21,8 @@
     if (!colors.has(key)) colors.set(key, palette(colors.size));
     return colors.get(key);
   };
-  const blank = () => ({ ids: new Set(), models: new Set(), projects: new Set(), from: '', to: '', groupAgents: false });
+  const blank = () => ({ ids: new Set(), models: new Set(), projects: new Set(), from: '', to: '',
+    groupAgents: false, checkedAll: new Set() });
   const sessions = new Map();
   let filters = blank(), period = 'all', view = 'trend', tab = 'chats', measure = 'tokens', timing = 'speed';
   let mode = 'live', columns = 'usage', order = 'tokens', direction = -1, page = 0;
@@ -229,11 +230,33 @@
       if (names.get(title) > 1) projects.set(key, title + ' · ' + key.slice(-5));
     }
   }
+  function pickerKeys() {
+    return picker === 'ids' ? [...new Set(roots.values())].map(chat => chat.id)
+      : [...(picker === 'projects' ? projects : models).keys()];
+  }
   function choose() {
     const options = $('#options'), needle = $('#find').value.trim().toLowerCase();
-    const keys = picker === 'ids' ? [...new Set(roots.values())].map(chat => chat.id)
-      : [...(picker === 'projects' ? projects : models).keys()];
-    const count = () => { $('#apply').textContent = t('apply') + (draft.size ? ' · ' + draft.size : ''); };
+    const keys = pickerKeys(), visible = new Map(), master = $('#select-all');
+    $('#scope').textContent = t(needle ? 'matches' : 'selectAll');
+    let checked = 0;
+    function sync() {
+      master.disabled = !visible.size;
+      master.checked = visible.size > 0 && checked === visible.size;
+      master.indeterminate = checked > 0 && checked < visible.size;
+      $('#clear').disabled = !draft.size;
+      $('#selection').textContent = draft.size
+        ? t('selected') + ' ' + num(draft.size) + ' / ' + num(keys.length)
+        : t('unrestricted') + ' · ' + num(keys.length);
+    }
+    // A search narrows the bulk toggle. Keep hidden selections intact.
+    master.onchange = () => {
+      for (const [key, input] of visible) {
+        input.checked = master.checked;
+        if (input.checked) draft.add(key); else draft.delete(key);
+      }
+      checked = master.checked ? visible.size : 0;
+      sync();
+    };
     options.replaceChildren();
     for (const key of keys) {
       const label = fieldName(picker, key);
@@ -241,18 +264,27 @@
       const line = element('label', 'row'), input = element('input');
       input.type = 'checkbox';
       input.checked = draft.has(key);
-      input.onchange = () => { if (input.checked) draft.add(key); else draft.delete(key); count(); };
+      visible.set(key, input);
+      if (input.checked) checked++;
+      input.onchange = () => {
+        if (input.checked) draft.add(key); else draft.delete(key);
+        checked += input.checked ? 1 : -1;
+        sync();
+      };
       line.append(input, element('span', 'cut', label));
       if (picker === 'ids' && sessions.get(key)?.kind === 'agent') line.append(element('span', 'tag', t('agent')));
       line.title = label;
       options.append(line);
     }
-    if (!options.childElementCount) options.append(element('div', 'empty', t('empty')));
-    count();
+    if (!visible.size) options.append(element('div', 'empty', t('noMatches')));
+    options.scrollTop = 0;
+    sync();
   }
   function openPicker(type) {
     picker = type;
-    draft = new Set(filters[type]);
+    const keys = pickerKeys();
+    draft = new Set(filters.checkedAll.has(type) && !filters[type].size
+      ? keys : keys.filter(key => filters[type].has(key)));
     $('#find').value = '';
     $('#picker-title').textContent = t(facetNames[type][0]);
     choose();
@@ -273,6 +305,7 @@
     selectPeriod('custom');
   }
   function focusModel(key) {
+    filters.checkedAll.delete('models');
     filters.models = filters.models.size === 1 && filters.models.has(key) ? new Set() : new Set([key]);
     change();
   }
@@ -556,7 +589,17 @@
   $('#next').onclick = () => { page++; table(); };
   $('#find').oninput = choose;
   $('#clear').onclick = () => { draft.clear(); choose(); };
-  $('#apply').onclick = () => { filters[picker] = draft; $('dialog').close(); change(); };
+  $('#cancel').onclick = () => $('dialog').close();
+  $('#apply').onclick = () => {
+    const keys = pickerKeys();
+    const selected = keys.filter(key => draft.has(key));
+    // Remember the checkmarks without restricting the report to today's catalog.
+    const all = selected.length > 0 && selected.length === keys.length;
+    if (all) filters.checkedAll.add(picker); else filters.checkedAll.delete(picker);
+    filters[picker] = new Set(all ? [] : selected);
+    $('dialog').close();
+    change();
+  };
   $('dialog').onclick = event => {
     const box = event.target.getBoundingClientRect();
     if (event.target === $('dialog') && (event.clientX < box.left || event.clientX > box.right

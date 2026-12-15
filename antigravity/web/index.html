@@ -80,10 +80,20 @@
     </div>
   </main>
   <dialog aria-labelledby="picker-title">
-    <h2 id="picker-title"></h2>
+    <div class="row between">
+      <h2 id="picker-title"></h2>
+      <span id="selection" class="sub" role="status"></span>
+    </div>
     <input type="search" id="find" autofocus data-hint="search">
+    <div class="row between picker-tools">
+      <label class="row"><input id="select-all" type="checkbox" aria-controls="options"><span id="scope"></span></label>
+      <button id="clear" class="link" data-text="clear"></button>
+    </div>
     <div id="options"></div>
-    <div class="row between"><button id="clear" class="link" data-text="all"></button><button id="apply" class="primary"></button></div>
+    <div class="row picker-actions">
+      <button id="cancel" data-text="cancel"></button>
+      <button id="apply" class="primary" data-text="apply"></button>
+    </div>
   </dialog>
   <div id="tip" hidden></div>
 </body>
