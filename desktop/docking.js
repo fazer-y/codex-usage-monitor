@@ -8,7 +8,10 @@ const DETAILS_HEIGHT = 284;
 const SNAP_DISTANCE = 28;
 const TITLEBAR_LEFT = 340;
 const TITLEBAR_RIGHT = 140;
-const TITLEBAR_INSET = 4;
+// Centers the 34 DIP strip (32 DIP visible pill inside 1px margin) on Codex Desktop's 36 DIP
+// titleBarOverlay (menu text & — □ × centered at 17.5 DIP; content pane divider at y = 36):
+// y = 1 places the visible pill at 2..33 DIP (midline 17.5 DIP, 2 DIP top/bottom symmetry).
+const TITLEBAR_INSET = 1;
 const MIN_STRIP_WIDTH = 180;
 const DEFAULT_PLACEMENT = Object.freeze({ edge: 'top', side: 'inside', align: 'center', offset: 0 });
 
@@ -99,4 +102,4 @@ function foldedBounds(strip, workArea, rightEdge = strip.x + strip.width) {
 }
 
 module.exports = { dockBounds, snapPlacement, expandedBounds, foldedBounds, titlebarSpace, DEFAULT_PLACEMENT,
-  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH, DETAILS_HEIGHT };
+  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH, DETAILS_HEIGHT, TITLEBAR_INSET };

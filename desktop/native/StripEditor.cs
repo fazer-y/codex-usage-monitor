@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using Forms = System.Windows.Forms;
@@ -79,7 +80,9 @@ internal sealed partial class MonitorWindow
             Background = owner.surface; BorderBrush = owner.line;
             BorderThickness = new Thickness(1); CornerRadius = new CornerRadius(10);
             UseLayoutRounding = true; SnapsToDevicePixels = true;
-            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+            Typography.SetNumeralAlignment(count, FontNumeralAlignment.Tabular);
             KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
             var body = new DockPanel();
             var header = new StackPanel { Margin = new Thickness(17, 14, 17, 12) };
@@ -191,6 +194,7 @@ internal sealed partial class MonitorWindow
                 TextTrimming = TextTrimming.CharacterEllipsis };
             var sample = new TextBlock { Text = field.Sample, Foreground = owner.muted, VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 11.5, MaxWidth = 100, Margin = new Thickness(6, 0, 10, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            Typography.SetNumeralAlignment(sample, FontNumeralAlignment.Tabular);
             var content = new DockPanel { Background = Brushes.Transparent, Margin = new Thickness(9, 0, 0, 0) };
             content.Children.Add(box);
             DockPanel.SetDock(sample, Dock.Right); content.Children.Add(sample);

@@ -2,6 +2,9 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const zlib = require('node:zlib');
+const { Writable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { createHash, randomUUID } = require('node:crypto');
 const { createSessionAccumulator } = require('../lib/session');
 const { pricingRevision } = require('../lib/pricing');
@@ -16,6 +19,18 @@ function consumeCompleteLine(entry, fragment) {
   if (first.length > 512 && UNRELATED.test(first.toString('utf8', 0, 200))) return;
   const line = entry.pending.length ? Buffer.concat([...entry.pending, fragment]) : fragment;
   entry.accumulator.consumeLine(line.toString('utf8'));
+}
+
+function consumeChunk(entry, buffer, length) {
+  let start = 0;
+  let newline;
+  while ((newline = buffer.indexOf(10, start)) >= 0 && newline < length) {
+    consumeCompleteLine(entry, buffer.subarray(start, newline));
+    entry.pending = [];
+    entry.pendingApplied = false;
+    start = newline + 1;
+  }
+  if (start < length) entry.pending.push(buffer.subarray(start, length));
 }
 
 class SessionReader {
@@ -41,9 +56,11 @@ class SessionReader {
     try {
       const stat = await handle.stat();
       const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
+      const compressed = /\.zst$/i.test(file);
       let entry = this.entries.get(file);
-      if (!entry && this.cacheDirectory) entry = await this.restore(file, stat, identity, now);
+      if (!entry && this.cacheDirectory) entry = await this.restore(file, stat, identity, now, compressed);
       if (!entry || entry.identity !== identity || stat.size < entry.offset
+          || (compressed && stat.size !== entry.offset)
           || (stat.size === entry.offset && stat.mtimeMs !== entry.mtimeMs)) {
         entry = { identity, offset: 0, mtimeMs: stat.mtimeMs, pending: [], pendingApplied: false,
           accumulator: createSessionAccumulator(file), snapshot: null };
@@ -66,22 +83,43 @@ class SessionReader {
         return entry.snapshot;
       }
 
-      const end = stat.size;
-      while (entry.offset < end) {
-        const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, end - entry.offset));
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, entry.offset);
-        if (!bytesRead) break;
-        entry.offset += bytesRead;
-        this.bytesRead += bytesRead;
-        let start = 0;
-        let newline;
-        while ((newline = buffer.indexOf(10, start)) >= 0 && newline < bytesRead) {
-          consumeCompleteLine(entry, buffer.subarray(start, newline));
-          entry.pending = [];
-          entry.pendingApplied = false;
-          start = newline + 1;
+      if (compressed) {
+        if (typeof zlib.createZstdDecompress !== 'function') {
+          this.entries.delete(file);
+          throw new Error('Zstd decompression is not supported by this Node.js runtime.');
         }
-        if (start < bytesRead) entry.pending.push(buffer.subarray(start, bytesRead));
+        try {
+          let compressedBytes = 0;
+          const source = handle.createReadStream({ start: 0, end: stat.size - 1, autoClose: false, highWaterMark: 256 * 1024 });
+          source.on('data', chunk => { compressedBytes += chunk.length; });
+          const decompress = zlib.createZstdDecompress({ chunkSize: 256 * 1024 });
+          const sink = new Writable({
+            write(chunk, _encoding, callback) {
+              try {
+                consumeChunk(entry, chunk, chunk.length);
+                callback();
+              } catch (error) {
+                callback(error);
+              }
+            },
+          });
+          await pipeline(source, decompress, sink);
+          entry.offset = stat.size;
+          this.bytesRead += compressedBytes;
+        } catch (error) {
+          this.entries.delete(file);
+          throw error;
+        }
+      } else {
+        const end = stat.size;
+        while (entry.offset < end) {
+          const buffer = Buffer.allocUnsafe(Math.min(256 * 1024, end - entry.offset));
+          const { bytesRead } = await handle.read(buffer, 0, buffer.length, entry.offset);
+          if (!bytesRead) break;
+          entry.offset += bytesRead;
+          this.bytesRead += bytesRead;
+          consumeChunk(entry, buffer, bytesRead);
+        }
       }
       if (entry.pending.length && !entry.pendingApplied) {
         const tail = Buffer.concat(entry.pending).toString('utf8');
@@ -90,7 +128,13 @@ class SessionReader {
           entry.accumulator.consumeLine(tail);
           entry.pending = [];
           entry.pendingApplied = true;
-        } catch { /* A writer may still be appending the final JSON record. */ }
+        } catch {
+          if (compressed) {
+            if (tail.trim()) entry.accumulator.consumeLine(tail);
+            entry.pending = [];
+          }
+          /* For uncompressed logs, a writer may still be appending the final JSON record. */
+        }
       }
       entry.mtimeMs = stat.mtimeMs;
       entry.dirty = true;
@@ -108,7 +152,7 @@ class SessionReader {
     return path.join(this.cacheDirectory, createHash('sha256').update(process.platform === 'win32' ? resolved.toLowerCase() : resolved).digest('hex') + '.json');
   }
 
-  async restore(file, stat, identity, now) {
+  async restore(file, stat, identity, now, compressed = false) {
     try {
       const cache = this.cacheFile(file);
       if ((await fs.stat(cache)).size > 16 * 1024 * 1024) return null;
@@ -116,6 +160,7 @@ class SessionReader {
       if (value.version !== 1 || !value.accumulator || value.identity !== identity || !Number.isSafeInteger(value.offset) || value.offset < 0
           || value.offset > stat.size || !Number.isFinite(value.accessedAt) || value.accessedAt > now
           || now - value.accessedAt >= this.idleTtlMs
+          || (compressed && value.offset !== stat.size)
           || (value.offset === stat.size && value.mtimeMs !== stat.mtimeMs)) return null;
       const accumulator = createSessionAccumulator(file, value.accumulator);
       return { identity, offset: value.offset, mtimeMs: value.mtimeMs, pending: value.pending ? [Buffer.from(value.pending, 'base64')] : [],

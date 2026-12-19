@@ -14,10 +14,12 @@ class SessionCatalog {
   find(id) {
     const indexed = this.lookupDatabase(id);
     if (indexed && fs.existsSync(indexed.file)) return indexed;
+    const title = indexed?.title || '';
     const cached = this.files.get(id);
-    if (cached && fs.existsSync(cached.file)) return cached;
+    if (cached && fs.existsSync(cached.file)) return title && !cached.title ? { ...cached, title } : cached;
     if (Date.now() >= this.nextScan || cached) this.scan();
-    return this.files.get(id) || null;
+    const found = this.files.get(id) || null;
+    return found && title && !found.title ? { ...found, title } : found;
   }
 
   lookupDatabase(id) {
@@ -33,14 +35,18 @@ class SessionCatalog {
         this.thread = this.database.prepare('SELECT ' + columns.join(', ') + ' FROM threads WHERE id = ?');
       }
       const row = this.thread.get(id);
-      const file = row?.rollout_path?.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '');
+      let file = row?.rollout_path?.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '');
       if (!row || !this.isSessionPath(file)) return null;
-      return { id: row.id, file, title: row.name || row.title?.split('\n')[0] || '' };
+      if (!fs.existsSync(file) && /\.jsonl$/i.test(file)) {
+        const compressed = file + '.zst';
+        if (fs.existsSync(compressed)) file = compressed;
+      }
+      return { id: row.id, file, title: row.name || row.title?.split(/\r?\n/)[0] || '' };
     } catch { this.close(); return null; }
   }
 
   isSessionPath(file) {
-    if (typeof file !== 'string' || !file.endsWith('.jsonl')) return false;
+    if (typeof file !== 'string' || !/\.jsonl(?:\.zst)?$/i.test(file)) return false;
     return ['sessions', 'archived_sessions'].some(root => {
       const relative = path.relative(path.join(this.codexHome, root), file);
       return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -49,6 +55,7 @@ class SessionCatalog {
 
   scan() {
     this.files.clear();
+    const seen = new Map();
     for (const name of ['sessions', 'archived_sessions']) {
       const stack = [path.join(this.codexHome, name)];
       while (stack.length) {
@@ -59,8 +66,16 @@ class SessionCatalog {
           const file = path.join(directory, entry.name);
           if (entry.isDirectory()) stack.push(file);
           else if (entry.isFile()) {
-            const match = entry.name.match(/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.jsonl$/i);
-            if (match) this.files.set(match[1], { id: match[1], file, title: '' });
+            const match = entry.name.match(/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\.jsonl(?:\.zst)?$/i);
+            if (match) {
+              const id = match[1];
+              const prev = seen.get(id);
+              const compressed = /\.zst$/i.test(entry.name);
+              if (!prev || (prev.root === name && prev.compressed && !compressed)) {
+                seen.set(id, { root: name, compressed });
+                this.files.set(id, { id, file, title: '' });
+              }
+            }
           }
         }
       }

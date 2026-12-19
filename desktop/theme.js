@@ -35,6 +35,8 @@ function themeFromConfig(config, systemDark, systemLocale = 'en') {
       text,
       muted: mix(text, surface, 0.52),
       line: mix(text, surface, 0.12),
+      stripLine: text + (mode === 'dark' ? '12' : '11'),
+      stripLineHover: text + (mode === 'dark' ? '29' : '26'),
       accent,
       accentText: mix(accent, text, 0.75),
       accentSoft: mix(accent, surface, 0.1),

@@ -15,13 +15,18 @@ test('theme uses Codex custom colors, semantic colors and opacity', () => {
   assert.equal(theme.colors.surface, '#fafced');
   assert.equal(theme.colors.surfaceFill, '#fafcede6');
   assert.equal(theme.colors.text, '#3f453b');
+  assert.equal(theme.colors.stripLine, '#3f453b11');
+  assert.equal(theme.colors.stripLineHover, '#3f453b26');
   assert.equal(theme.colors.accent, '#798d38');
   assert.equal(theme.colors.danger, '#ba2623');
 });
 
 test('explicit dark and system preferences select the matching palette', () => {
   const config = { desktop: { appearanceTheme: 'dark', appearanceDarkChromeTheme: { surface: '#10131a', opaqueWindows: true } } };
-  assert.equal(themeFromConfig(config, false).colors.surfaceFill, '#10131a');
+  const darkTheme = themeFromConfig(config, false);
+  assert.equal(darkTheme.colors.surfaceFill, '#10131a');
+  assert.equal(darkTheme.colors.stripLine, '#ffffff12');
+  assert.equal(darkTheme.colors.stripLineHover, '#ffffff29');
   config.desktop.appearanceTheme = 'system';
   assert.equal(themeFromConfig(config, false).mode, 'light');
   assert.equal(themeFromConfig(config, true).mode, 'dark');

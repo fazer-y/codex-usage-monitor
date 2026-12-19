@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -24,6 +25,7 @@ internal sealed partial class MonitorWindow : Window
     private const int StripHeight = 34;
     private const int StripRowHeight = 30;
     private const int ModelHeight = 16;
+    private static readonly FontFamily UiFontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -32,7 +34,7 @@ internal sealed partial class MonitorWindow : Window
     private StreamWriter input;
     private IntPtr handle;
     private bool stopping, dragging, expanded, folded, docked = true, detailsBelow = true;
-    private Brush surface, ink, muted, accent, line, soft;
+    private Brush surface, ink, muted, accent, line, stripLine, stripLineHover, soft;
     private Dictionary<string, object> colors = new Dictionary<string, object>();
     private Dictionary<string, object> labels = new Dictionary<string, object>();
     private Dictionary<string, object> latest;
@@ -64,9 +66,14 @@ internal sealed partial class MonitorWindow : Window
         Width = StripWidth; Height = StripHeight; MinWidth = 1; MinHeight = 1;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; ShowActivated = false;
-        FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI"); FontSize = 11;
+        FontFamily = UiFontFamily; FontSize = 11;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+        TextOptions.SetTextFormattingMode(panel, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(panel, TextRenderingMode.Grayscale);
+        Typography.SetNumeralAlignment(title, FontNumeralAlignment.Tabular);
+        Typography.SetNumeralAlignment(cost, FontNumeralAlignment.Tabular);
         titleBox = new ModelLabel(title) { Margin = new Thickness(0, 0, 5, 0) };
         SetColors(); BuildControls();
         SourceInitialized += delegate {
@@ -153,10 +160,24 @@ internal sealed partial class MonitorWindow : Window
         return (Brush)new BrushConverter().ConvertFromString(value);
     }
 
+    private static Brush SoftenBrush(Brush source, double opacity)
+    {
+        var softened = source.Clone();
+        softened.Opacity = opacity;
+        return softened;
+    }
+
     private void SetColors()
     {
         surface = Color("surface", "#fafced"); ink = Color("text", "#3f453b"); muted = Color("muted", "#90978a");
         accent = Color("accentText", "#798d38"); line = Color("line", "#e6ebd2"); soft = Color("accentSoft", "#eef2db");
+        bool hasCustomLine = colors != null && colors.ContainsKey("line");
+        stripLine = colors != null && colors.ContainsKey("stripLine")
+            ? Color("stripLine", "#3f453b11")
+            : (hasCustomLine ? SoftenBrush(line, 0.45) : Color("stripLine", "#3f453b11"));
+        stripLineHover = colors != null && colors.ContainsKey("stripLineHover")
+            ? Color("stripLineHover", "#3f453b26")
+            : (hasCustomLine ? SoftenBrush(line, 0.85) : Color("stripLineHover", "#3f453b26"));
     }
 
     private void BuildControls()
@@ -215,6 +236,8 @@ internal sealed partial class MonitorWindow : Window
         scroller = CreateDetailsScroller(); body.Children.Add(scroller);
         details.Child = body; details.Visibility = Visibility.Collapsed;
         Grid.SetRow(details, 1); layout.Children.Add(strip); layout.Children.Add(details); panel.Child = layout; Content = panel;
+        panel.MouseEnter += delegate { UpdatePanelBorder(); };
+        panel.MouseLeave += delegate { UpdatePanelBorder(); };
         panel.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
             if (expanded && IsWithin(e.OriginalSource as DependencyObject, details)) return;
             DependencyObject item = e.OriginalSource as DependencyObject;
@@ -322,12 +345,22 @@ internal sealed partial class MonitorWindow : Window
         }
     }
 
+    private void UpdatePanelBorder()
+    {
+        if (expanded && !folded)
+            panel.BorderBrush = line;
+        else if (!docked)
+            panel.BorderBrush = panel.IsMouseOver ? line : stripLineHover;
+        else
+            panel.BorderBrush = panel.IsMouseOver ? stripLineHover : stripLine;
+    }
+
     private void ApplyColors()
     {
         StyleTabs();
         Resources["MonitorScrollThumb"] = muted;
         var fill = surface.Clone(); fill.Opacity = expanded && !folded ? 0.94 : 0.88;
-        panel.Background = fill; panel.BorderBrush = line; title.Foreground = ink; effort.Foreground = accent; effortBadge.Background = soft;
+        panel.Background = fill; UpdatePanelBorder(); title.Foreground = ink; effort.Foreground = accent; effortBadge.Background = soft;
         conversation.Foreground = ink; footer.Foreground = muted; cost.Foreground = muted;
         details.BorderBrush = line; details.BorderThickness = detailsBelow ? new Thickness(0, 1, 0, 0) : new Thickness(0, 0, 0, 1);
         SetGlyphColor(bolt, accent); foreach (Button button in new[] { dockButton, expandButton, foldButton, restoreButton, refreshButton, editButton }) if (button != null) SetGlyphColor(button.Content as FrameworkElement, button == dockButton && docked ? accent : muted);
@@ -386,7 +419,9 @@ internal sealed partial class MonitorWindow : Window
             var tooltip = Json.Text(data, "tooltip");
             if (tooltip.Length > 0) { row.Background = Brushes.Transparent; row.ToolTip = tooltip; }
             row.Children.Add(new TextBlock { Text = Json.Text(data, "label"), Foreground = muted, TextWrapping = TextWrapping.Wrap });
-            var text = new TextBlock { Text = Json.Text(data, "value"), Foreground = ink, TextWrapping = TextWrapping.Wrap }; Grid.SetColumn(text, 1); row.Children.Add(text); rows.Children.Add(row);
+            var text = new TextBlock { Text = Json.Text(data, "value"), Foreground = ink, TextWrapping = TextWrapping.Wrap };
+            Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
+            Grid.SetColumn(text, 1); row.Children.Add(text); rows.Children.Add(row);
         }
         if (page != 0 && rows.Children.Count == 0)
             rows.Children.Add(new TextBlock { Text = T("noHistory", "Waiting for the first request"), Foreground = muted, TextWrapping = TextWrapping.Wrap });
@@ -400,10 +435,14 @@ internal sealed partial class MonitorWindow : Window
         var head = new WrapPanel();
         if (day) head.Children.Add(Glyph(openDay == label ? "M6,9 L12,15 L18,9" : "M9,6 L15,12 L9,18", accent, 14, 14));
         head.Children.Add(new TextBlock { Text = label, Foreground = ink, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) });
-        head.Children.Add(new TextBlock { Text = Json.Text(item, "value") + "  ·  " + Json.Text(item, "price"), Foreground = accent, FontWeight = FontWeights.SemiBold });
+        var valueText = new TextBlock { Text = Json.Text(item, "value") + "  ·  " + Json.Text(item, "price"), Foreground = accent, FontWeight = FontWeights.SemiBold };
+        Typography.SetNumeralAlignment(valueText, FontNumeralAlignment.Tabular);
+        head.Children.Add(valueText);
         card.Children.Add(head);
-        card.Children.Add(new TextBlock { Text = Json.Text(item, "detail"), Foreground = muted,
-            Margin = new Thickness(0, 2, 0, 3), TextWrapping = TextWrapping.Wrap, FontSize = 10.5 });
+        var detailText = new TextBlock { Text = Json.Text(item, "detail"), Foreground = muted,
+            Margin = new Thickness(0, 2, 0, 3), TextWrapping = TextWrapping.Wrap, FontSize = 10.5 };
+        Typography.SetNumeralAlignment(detailText, FontNumeralAlignment.Tabular);
+        card.Children.Add(detailText);
         if (!nested) {
             double share = Math.Max(0, Math.Min(1, Json.Number(item, "share")));
             var track = new Grid { Height = 2, Background = soft };
@@ -507,7 +546,9 @@ internal sealed partial class MonitorWindow : Window
 
     private void BuildContextMenu()
     {
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { FontFamily = FontFamily };
+        TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(menu, TextRenderingMode.Grayscale);
         Action<string, Action> add = (label, action) => { var item = new MenuItem { Header = label }; item.Click += delegate { action(); }; menu.Items.Add(item); };
         add(T("showStrip", "Show statistics strip"), Reveal);
         if (HasPreferences) add(T("customizeStrip", "Customize strip"), () =>
@@ -541,6 +582,6 @@ internal sealed partial class MonitorWindow : Window
         internal readonly StackPanel Panel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
         internal readonly TextBlock Name = new TextBlock { FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
         internal readonly TextBlock Value = new TextBlock { FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        internal Metric(string kind) { Kind = kind; Panel.Children.Add(Name); Panel.Children.Add(Value); }
+        internal Metric(string kind) { Kind = kind; Typography.SetNumeralAlignment(Value, FontNumeralAlignment.Tabular); Panel.Children.Add(Name); Panel.Children.Add(Value); }
     }
 }

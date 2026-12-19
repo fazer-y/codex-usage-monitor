@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { dockBounds, snapPlacement, expandedBounds, foldedBounds, titlebarSpace, DEFAULT_PLACEMENT,
-  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH } = require('../desktop/docking');
+  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH, TITLEBAR_INSET } = require('../desktop/docking');
 
 const work = { x: 0, y: 0, width: 1600, height: 1000 };
 const host = { x: 100, y: 100, width: 1000, height: 600 };
@@ -16,11 +16,13 @@ test('bottom docking uses space outside the host and follows movement', () => {
   assert.equal(moved.x - first.x, 50);
   assert.equal(moved.y - first.y, 80);
 });
-test('maximized hosts keep the entire strip in the work area', () => {
+test('maximized hosts keep the entire strip in the work area and vertically centered', () => {
   const result = dockBounds({ x: -8, y: -8, width: 1616, height: 1016 }, size, work);
   assert.ok(result.x >= 0 && result.y >= 0);
   assert.ok(result.x + result.width <= work.width);
   assert.ok(result.y + result.height <= work.height);
+  assert.equal(result.y, TITLEBAR_INSET);
+  assert.equal(result.y + (result.height - 1) / 2, 17.5);
 });
 test('magnetic docking recognizes inside and outside edges and releases when far away', () => {
   assert.equal(snapPlacement({ x: 300, y: 702, width: 760, height: 40 }, host).side, 'outside');
@@ -38,7 +40,9 @@ test('negative monitor origins and narrow screens remain visible', () => {
 test('default docking centers within the titlebar free of menus and window controls', () => {
   const wide = { x: 100, y: 100, width: 1400, height: 800 };
   const first = dockBounds(wide, size, work);
-  assert.deepEqual(first, { x: 625, y: 104, width: STRIP_WIDTH, height: STRIP_HEIGHT });
+  assert.equal(TITLEBAR_INSET, 1);
+  assert.deepEqual(first, { x: 625, y: 101, width: STRIP_WIDTH, height: STRIP_HEIGHT });
+  assert.equal((first.y - wide.y) + (first.height - 1) / 2, 17.5);
   const resized = dockBounds({ ...wide, width: 1500 }, size, work);
   assert.equal(resized.x - first.x, 50);
   assert.equal(resized.y, first.y);
@@ -48,7 +52,7 @@ test('default docking centers within the titlebar free of menus and window contr
 
 test('narrow titlebars shrink the strip while retaining both control margins', () => {
   const result = dockBounds({ ...host, width: 800 }, size, work);
-  assert.deepEqual(result, { x: 440, y: 104, width: 320, height: STRIP_HEIGHT });
+  assert.deepEqual(result, { x: 440, y: 101, width: 320, height: STRIP_HEIGHT });
 });
 
 test('adaptive titlebar width grows with the host and stops at the content limit', () => {
@@ -75,7 +79,7 @@ test('top docking and downward expansion preserve the strip position on negative
   const display = { x: -1600, y: -1000, width: 1600, height: 1000 };
   const window = { ...display, height: 900 };
   const strip = dockBounds(window, size, display);
-  assert.equal(strip.y, -996);
+  assert.equal(strip.y, -999);
   assert.equal(snapPlacement(strip, window).align, 'center');
   const expanded = expandedBounds(strip, true, display, true);
   assert.equal(expanded.detailsBelow, true);

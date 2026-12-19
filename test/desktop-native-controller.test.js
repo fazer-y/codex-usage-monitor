@@ -46,11 +46,11 @@ test('native controller folds, follows host movement, restores adaptive titlebar
   await app.command('expanded', true);
   assert.equal(app.state().bounds.height, 284);
   await app.command('folded', true);
-  assert.deepEqual(app.state().bounds, { x: 2360 - FOLDED_WIDTH, y: 104, width: FOLDED_WIDTH, height: STRIP_HEIGHT });
+  assert.deepEqual(app.state().bounds, { x: 2360 - FOLDED_WIDTH, y: 101, width: FOLDED_WIDTH, height: STRIP_HEIGHT });
   assert.equal(app.state().expanded, false);
   app.host({ ...host, x: 200, y: 180, width: 940 });
   await app.command('folded', false);
-  assert.deepEqual(app.state().bounds, { x: 540, y: 184, width: 460, height: STRIP_HEIGHT });
+  assert.deepEqual(app.state().bounds, { x: 540, y: 181, width: 460, height: STRIP_HEIGHT });
   assert.equal(app.preferences().folded, false);
 });
 
@@ -69,7 +69,7 @@ test('native controller converts physical monitor bounds with per-monitor scale'
   const app = await harness(t);
   app.host({ ...host, x: 200, y: 200, width: 2800, height: 1800, scale: 2,
     workArea: { x: 0, y: 0, width: 6000, height: 3200 } });
-  assert.deepEqual(app.state().bounds, { x: 1060, y: 208, width: STRIP_MAX_WIDTH * 2, height: STRIP_HEIGHT * 2 });
+  assert.deepEqual(app.state().bounds, { x: 1060, y: 202, width: STRIP_MAX_WIDTH * 2, height: STRIP_HEIGHT * 2 });
   await app.command('folded', true); assert.equal(app.state().bounds.width, FOLDED_WIDTH * 2);
 });
 

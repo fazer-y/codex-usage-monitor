@@ -1,11 +1,14 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const test = require('node:test');
 
 const { summarizeSessionFile } = require('./helpers/session-summary');
-const { createSessionAccumulator } = require('../lib/session');
+const { createSessionAccumulator, findLatestSessionFile } = require('../lib/session');
 
 const fixture = path.join(__dirname, 'fixtures', 'session-basic.jsonl');
 
@@ -266,4 +269,105 @@ test('missing generation phases, accounting gaps and invalid first-token times d
     assert.deepEqual(bucket.generation, { outputTokens: 0, durationMs: 0, requestCount: 0 });
     assert.deepEqual(bucket.firstToken, { durationMs: 0, count: 0 });
   }
+});
+
+test('resumed legacy thread counts fresh token_usage_record counters without dropping or double-counting across restarts', () => {
+  const { add, read, restart } = session();
+  const u = (inp, cached, out) => ({
+    input_tokens: inp, cached_input_tokens: cached, output_tokens: out, total_tokens: inp + out,
+  });
+
+  // Legacy turn using only event_msg/token_count -> 10,000 input + 1,000 output = 11,000 total
+  add('turn_context', { turn_id: 'legacy-1', model: 'gpt-5.4' }, '2026-03-07T10:00:00.000Z');
+  add('event_msg', { type: 'task_started', turn_id: 'legacy-1' }, '2026-03-07T10:00:00.100Z');
+  add('event_msg', {
+    type: 'token_count',
+    info: { total_token_usage: u(10000, 6000, 1000), last_token_usage: u(10000, 6000, 1000) },
+  }, '2026-03-07T10:00:05.000Z');
+  add('event_msg', { type: 'task_complete', turn_id: 'legacy-1' }, '2026-03-07T10:00:06.000Z');
+
+  restart();
+
+  // Resumed turn on newer Codex: token_usage_record starts at 0 while mirrored token_count continues from 11,000
+  add('event_msg', { type: 'task_started', turn_id: 'resumed-1' }, '2026-12-14T10:00:00.000Z');
+  add('turn_context', { turn_id: 'resumed-1', model: 'gpt-6.3-astra' }, '2026-12-14T10:00:00.100Z');
+  const step1 = u(2000, 1000, 300); // 2300
+  add('token_usage_record', { turn_id: 'resumed-1', model: 'gpt-6.3-astra', usage: step1, thread_token_usage: step1 }, '2026-12-14T10:00:02.000Z');
+  add('event_msg', {
+    type: 'token_count',
+    info: { total_token_usage: u(12000, 7000, 1300), last_token_usage: step1 },
+  }, '2026-12-14T10:00:02.100Z');
+
+  restart();
+
+  const step2 = u(3000, 2000, 400); // 3400
+  add('token_usage_record', {
+    turn_id: 'resumed-1', model: 'gpt-6.3-astra', usage: step2, thread_token_usage: u(5000, 3000, 700),
+  }, '2026-12-14T10:00:04.000Z');
+  add('event_msg', {
+    type: 'token_count',
+    info: { total_token_usage: u(15000, 9000, 1700), last_token_usage: step2 },
+  }, '2026-12-14T10:00:04.100Z');
+
+  // A subsequent non-detailed turn emitting only token_count must compute delta against mirror-advanced high (15000/1700), not double-count!
+  add('event_msg', { type: 'task_started', turn_id: 'legacy-again' }, '2026-12-14T10:01:00.000Z');
+  add('turn_context', { turn_id: 'legacy-again', model: 'gpt-5.4' }, '2026-12-14T10:01:00.100Z');
+  const step3 = u(1000, 500, 200); // 1200
+  add('event_msg', {
+    type: 'token_count',
+    info: { total_token_usage: u(16000, 9500, 1900), last_token_usage: step3 },
+  }, '2026-12-14T10:01:02.000Z');
+
+  const s = read();
+  assert.equal(s.accountingIncomplete, false);
+  assert.equal(s.requestCount, 4);
+  assert.equal(s.totalUsage.inputTokens, 16000);
+  assert.equal(s.totalUsage.cachedInputTokens, 9500);
+  assert.equal(s.totalUsage.outputTokens, 1900);
+  assert.equal(s.totalUsage.totalTokens, 17900);
+  assert.equal(s.models['gpt-5.4'].totalTokens, 12200);
+  assert.equal(s.models['gpt-6.3-astra'].totalTokens, 5700);
+  assert.equal(s.cost.complete, true);
+  assert.ok(s.cost.usd > 0);
+});
+
+test('rejected token_usage_record rollback does not claim detailedTurn for the turn', () => {
+  const { add, read } = session();
+  const u = (inp, out) => ({ input_tokens: inp, cached_input_tokens: 0, output_tokens: out, total_tokens: inp + out });
+
+  add('event_msg', { type: 'task_started', turn_id: 't1' }, '2026-12-14T10:00:00.000Z');
+  add('token_usage_record', { turn_id: 't1', model: 'gpt-5.4', usage: u(500, 100), thread_token_usage: u(500, 100) }, '2026-12-14T10:00:01.000Z');
+  add('event_msg', { type: 'token_count', info: { total_token_usage: u(500, 100), last_token_usage: u(500, 100) } }, '2026-12-14T10:00:01.100Z');
+
+  // Next turn gets a rolled-back token_usage_record (< detailedHigh 500/100), followed by a valid token_count advance.
+  add('event_msg', { type: 'task_started', turn_id: 't2' }, '2026-12-14T10:01:00.000Z');
+  add('token_usage_record', { turn_id: 't2', model: 'gpt-5.4', usage: u(100, 20), thread_token_usage: u(100, 20) }, '2026-12-14T10:01:01.000Z');
+  add('event_msg', { type: 'token_count', info: { total_token_usage: u(700, 150), last_token_usage: u(200, 50) } }, '2026-12-14T10:01:01.200Z');
+
+  const s = read();
+  assert.equal(s.accountingIncomplete, true);
+  assert.equal(s.requestCount, 2);
+  assert.equal(s.totalUsage.totalTokens, 850);
+});
+
+test('checkpoints require version 5 and valid detailedHigh watermark', () => {
+  const acc = createSessionAccumulator('example.jsonl');
+  acc.consumeLine(JSON.stringify({ type: 'session_meta', payload: { id: 'example' } }));
+  const cp = acc.checkpoint();
+  assert.equal(cp.version, 5);
+  assert.ok(cp.state.detailedHigh);
+  assert.throws(() => createSessionAccumulator('example.jsonl', { ...cp, version: 4 }), /checkpoint/);
+  const missingDetailed = structuredClone(cp);
+  delete missingDetailed.state.detailedHigh;
+  assert.throws(() => createSessionAccumulator('example.jsonl', missingDetailed), /checkpoint/);
+});
+
+test('findLatestSessionFile discovers compressed .jsonl.zst archived sessions', t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cum-zst-latest-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const archived = path.join(home, 'archived_sessions');
+  fs.mkdirSync(archived, { recursive: true });
+  const zstFile = path.join(archived, 'rollout-2026-06-01-11111111-2222-3333-4444-555555555555.jsonl.zst');
+  fs.writeFileSync(zstFile, zlib.zstdCompressSync(Buffer.from('{"type":"session_meta","payload":{"id":"a"}}\n')));
+  assert.equal(findLatestSessionFile(home), zstFile);
 });
