@@ -97,9 +97,9 @@ function presentation(locale, systemDark, surface) {
   }
   const colors = dark
     ? { surface: fromApp ? surface : '#202228', text: '#f0f1f6', muted: '#b0b4c1', accentText: '#a8bfff',
-      line: '#414550', accentSoft: '#2e3854' }
+      line: '#414550', stripLine: '#f0f1f614', stripLineHover: '#f0f1f62b', accentSoft: '#2e3854' }
     : { surface: fromApp ? surface : '#f8f9fc', text: '#21242b', muted: '#525b6b', accentText: '#3459ac',
-      line: '#dce1ea', accentSoft: '#edf2ff' };
+      line: '#dce1ea', stripLine: '#21242b11', stripLineHover: '#21242b26', accentSoft: '#edf2ff' };
 
   function count(value, format = numbers) {
     return Number.isFinite(value) ? format.format(value) : '—';

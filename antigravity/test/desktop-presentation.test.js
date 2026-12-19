@@ -74,6 +74,9 @@ test('localized editor labels and metric descriptions follow the selected langua
     assert.equal(details.lang, lang);
     assert.equal(details.dark, true);
     assert.equal(view.theme.colors.surface, '#1d2025');
+    assert.equal(view.theme.colors.line, '#414550');
+    assert.equal(view.theme.colors.stripLine, '#f0f1f614');
+    assert.equal(view.theme.colors.stripLineHover, '#f0f1f62b');
     assert.equal(view.theme.labels.customizeStrip, menu);
     assert.ok(Object.values(view.theme.labels).every(Boolean));
     assert.match(view.theme.labels.enabledCount, /\{count\}/);
@@ -84,7 +87,11 @@ test('localized editor labels and metric descriptions follow the selected langua
     assert.deepEqual(defaultOrder, defaults.map(item => item.kind));
     assert.notEqual(details.metrics[0].description, details.metrics[1].description);
   }
-  assert.equal(presentation('en', true, '#fafafa').snapshot(null).details.dark, false);
+  const lightView = presentation('en', true, '#fafafa');
+  assert.equal(lightView.snapshot(null).details.dark, false);
+  assert.equal(lightView.theme.colors.line, '#dce1ea');
+  assert.equal(lightView.theme.colors.stripLine, '#21242b11');
+  assert.equal(lightView.theme.colors.stripLineHover, '#21242b26');
   assert.equal(presentation('en', true, 'invalid').snapshot(null).details.dark, true);
   assert.equal(presentation('en', false, ['#000000']).snapshot(null).details.dark, false);
 });

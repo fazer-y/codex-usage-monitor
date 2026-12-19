@@ -11,6 +11,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -23,6 +24,7 @@ internal sealed partial class MonitorWindow : Window
 {
     private const int BarWidth = 340;
     private const int BarHeight = 32;
+    private static readonly FontFamily UiFontFamily = new FontFamily("Google Sans Flex, Google Sans, Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
     [StructLayout(LayoutKind.Sequential)] private struct NativeRect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
@@ -41,7 +43,7 @@ internal sealed partial class MonitorWindow : Window
     private readonly StackPanel metrics = new StackPanel { Orientation = Orientation.Horizontal };
     private readonly List<double> metricWidths = new List<double>();
     private readonly Button foldButton, restoreButton;
-    private Brush surface, line, ink, muted, accent, soft;
+    private Brush surface, line, stripLine, stripLineHover, ink, muted, accent, soft;
     private Dictionary<string, object> labels = new Dictionary<string, object>();
     private Dictionary<string, object> latest;
     private IntPtr handle;
@@ -61,10 +63,14 @@ internal sealed partial class MonitorWindow : Window
         Opacity = 0;
         ShowInTaskbar = false;
         ShowActivated = false;
-        FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+        FontFamily = UiFontFamily;
         UseLayoutRounding = true;
         SnapsToDevicePixels = true;
-        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+        TextOptions.SetTextFormattingMode(panel, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(panel, TextRenderingMode.Grayscale);
+        Typography.SetNumeralAlignment(model, FontNumeralAlignment.Tabular);
         foldButton = IconButton("M8,4 L16,12 L8,20", () => Send("folded", true));
         restoreButton = IconButton("M16,4 L8,12 L16,20", () => Send("folded", false));
         restoreButton.Width = Double.NaN;
@@ -164,6 +170,8 @@ internal sealed partial class MonitorWindow : Window
         strip.Children.Add(metricArea);
         panel.Child = strip;
         Content = panel;
+        panel.MouseEnter += delegate { UpdatePanelBorder(); };
+        panel.MouseLeave += delegate { UpdatePanelBorder(); };
         panel.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
             var item = e.OriginalSource as DependencyObject;
             while (item != null) {
@@ -215,17 +223,43 @@ internal sealed partial class MonitorWindow : Window
 
     private static Brush Color(Dictionary<string, object> colors, string name, string fallback)
     {
-        return (Brush)new BrushConverter().ConvertFromString(Json.Text(colors, name, fallback));
+        string value = Json.Text(colors, name, fallback);
+        if (value.Length == 0) value = fallback;
+        if (value.Length == 9 && value[0] == '#')
+            value = "#" + value.Substring(7, 2) + value.Substring(1, 6);
+        return (Brush)new BrushConverter().ConvertFromString(value);
+    }
+
+    private static Brush SoftenBrush(Brush source, double opacity)
+    {
+        var softened = source.Clone();
+        softened.Opacity = opacity;
+        return softened;
+    }
+
+    private void UpdatePanelBorder()
+    {
+        if (!docked)
+            panel.BorderBrush = panel.IsMouseOver ? line : stripLineHover;
+        else
+            panel.BorderBrush = panel.IsMouseOver ? stripLineHover : stripLine;
     }
 
     private void ApplyTheme(Dictionary<string, object> colors)
     {
         surface = Color(colors, "surface", "#f8f9fc");
         line = Color(colors, "line", "#dce1ea");
+        bool hasCustomLine = colors != null && colors.ContainsKey("line");
+        stripLine = colors != null && colors.ContainsKey("stripLine")
+            ? Color(colors, "stripLine", "#21242b11")
+            : (hasCustomLine ? SoftenBrush(line, 0.45) : Color(colors, "stripLine", "#21242b11"));
+        stripLineHover = colors != null && colors.ContainsKey("stripLineHover")
+            ? Color(colors, "stripLineHover", "#21242b26")
+            : (hasCustomLine ? SoftenBrush(line, 0.85) : Color(colors, "stripLineHover", "#21242b26"));
         var fill = surface.Clone();
         fill.Opacity = 0.89;
         panel.Background = fill;
-        panel.BorderBrush = line;
+        UpdatePanelBorder();
         ink = Color(colors, "text", "#21242b");
         muted = Color(colors, "muted", "#525b6b");
         accent = Color(colors, "accentText", "#3459ac");
@@ -256,7 +290,9 @@ internal sealed partial class MonitorWindow : Window
 
     private void BuildMenu()
     {
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { FontFamily = FontFamily };
+        TextOptions.SetTextFormattingMode(menu, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(menu, TextRenderingMode.Grayscale);
         Action<string, Action> add = (label, action) => {
             var item = new MenuItem { Header = label };
             item.Click += delegate { action(); };
@@ -291,8 +327,10 @@ internal sealed partial class MonitorWindow : Window
             if (label.Length > 0) metric.Children.Add(new TextBlock { Text = label, FontSize = 10.5, Foreground = muted,
                 Margin = new Thickness(0, 0, 3, 0), VerticalAlignment = VerticalAlignment.Center });
             string kind = Json.Text(item, "kind");
-            metric.Children.Add(new TextBlock { Text = Json.Text(item, "value"), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-                Foreground = kind == "cache" || kind == "turnCache" ? accent : ink, VerticalAlignment = VerticalAlignment.Center });
+            var valueText = new TextBlock { Text = Json.Text(item, "value"), FontSize = 11.5, FontWeight = FontWeights.SemiBold,
+                Foreground = kind == "cache" || kind == "turnCache" ? accent : ink, VerticalAlignment = VerticalAlignment.Center };
+            Typography.SetNumeralAlignment(valueText, FontNumeralAlignment.Tabular);
+            metric.Children.Add(valueText);
             metrics.Children.Add(metric);
             metric.Measure(measure);
             metricWidths.Add(metric.DesiredSize.Width);
@@ -341,6 +379,7 @@ internal sealed partial class MonitorWindow : Window
         }
         if (Json.Flag(data, "visible")) { if (!IsVisible) Show(); Opacity = 1; }
         else if (IsVisible && !dragging) Hide();
+        if (wasDocked != docked || wasFolded != folded) UpdatePanelBorder();
         if (wasDocked != docked) BuildMenu();
         if (wasFolded && !folded) Render();
     }
@@ -356,7 +395,7 @@ internal sealed partial class MonitorWindow : Window
             var face = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
             double scale = VisualTreeHelper.GetDpi(this).DpiScaleY;
             var glyphs = new FormattedText(text.Text, CultureInfo.CurrentUICulture, text.FlowDirection, face,
-                text.FontSize, text.Foreground, null, TextFormattingMode.Display, scale);
+                text.FontSize, text.Foreground, null, TextOptions.GetTextFormattingMode(text), scale);
             double center = text.BaselineOffset - glyphs.Baseline + glyphs.Height + glyphs.OverhangAfter - glyphs.Extent / 2;
             double top = Math.Round((size.Height / 2 - center) * scale) / scale;
             text.Arrange(new Rect(0, top, size.Width, text.DesiredSize.Height));

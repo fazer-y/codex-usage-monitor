@@ -1,6 +1,6 @@
 # Antigravity Usage Monitor
 
-[English](README.md) · [下载 Windows x64 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe) · [更新说明](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.1)
+[English](README.md) · [下载 Windows x64 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.2/antigravity-usage-monitor-setup-windows-x64.exe) · [更新说明](https://github.com/fazer-y/codex-usage-monitor/releases/tag/antigravity-v0.2.2)
 
 在 Antigravity 桌面端的标题栏实时查看 Token 用量、缓存命中率和生成速度。在侧栏比较不同模型，回看历史会话。插件随 Antigravity 启动，统计数据来自本机用量记录。
 
@@ -8,7 +8,7 @@
 
 ## 快速开始
 
-1. 打开一次 Antigravity 桌面端，运行 [Windows 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.1/antigravity-usage-monitor-setup-windows-x64.exe)。安装程序会使用 Antigravity 自带的 Node.js。
+1. 打开一次 Antigravity 桌面端，运行 [Windows 安装包](https://github.com/fazer-y/codex-usage-monitor/releases/download/antigravity-v0.2.2/antigravity-usage-monitor-setup-windows-x64.exe)。安装程序会使用 Antigravity 自带的 Node.js。
 2. 打开一个会话。如果统计条还没出现，重新打开 Antigravity。
 3. 右键点击统计条，选择**自定义统计条**。可从 16 项指标中勾选并排序。窗口变窄时，排在前面的指标优先显示。
 

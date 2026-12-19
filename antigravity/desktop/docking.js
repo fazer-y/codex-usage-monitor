@@ -6,14 +6,29 @@ const STRIP_HEIGHT = 32;
 const FOLDED_WIDTH = 28;
 const SNAP_DISTANCE = 28;
 const TITLEBAR_LEFT = 340;
-const TITLEBAR_RIGHT = 140;
-const TITLEBAR_INSET = 4;
+// Clears Antigravity Desktop's right-side titlebar controls (measured at 100% DPI from GetWindowRect,
+// which includes a 7-8 DIP DWM invisible border on normal/maximized windows):
+// — □ × (24..96), [|] side pane pill (112..140), [≡] artifact pane pill (144..172),
+// ⋮ more menu 28px hover pill (176..204; 169..197 from visible edge), plus ~19-20 DIP breathing room.
+const TITLEBAR_RIGHT = 224;
+// Centers the 32 DIP strip (30 DIP visible pill inside 1px margin) on Antigravity's measured 24.5 DIP
+// titlebar midline (A logo, sidebar, Work / ..., ⋮, [≡], [|] at 24.5 DIP; content card divider at 46 DIP):
+// y = 9 places the visible pill at 10..39 DIP (midline 24.5 DIP, 6 DIP clear above the y = 46 card border).
+const TITLEBAR_INSET = 9;
+const MIN_NARROW_LEFT = 12;
+const MIN_STRIP_WIDTH = 160;
 const DEFAULT_PLACEMENT = Object.freeze({ edge: 'top', side: 'inside', align: 'center', offset: 0 });
 
 function clamp(value, min, max) { return Math.max(min, Math.min(Math.max(min, max), value)); }
 
 function titlebarSpace(host) {
-  return { left: host.x + TITLEBAR_LEFT, right: host.x + host.width - TITLEBAR_RIGHT };
+  const relaxedLeft = host.x + MIN_NARROW_LEFT;
+  // Always keep right-side titlebar controls (⋮, [≡], [|], — □ ×) clear; on narrow windows,
+  // relax the left inset smoothly while preserving at least MIN_STRIP_WIDTH (or FOLDED_WIDTH).
+  const right = Math.max(relaxedLeft + FOLDED_WIDTH, host.x + host.width - TITLEBAR_RIGHT);
+  const minWidth = Math.min(MIN_STRIP_WIDTH, right - relaxedLeft);
+  const left = Math.max(relaxedLeft, Math.min(host.x + TITLEBAR_LEFT, right - minWidth));
+  return { left, right };
 }
 
 function dockBounds(host, size, workArea, placement = DEFAULT_PLACEMENT) {
@@ -86,4 +101,4 @@ function foldedBounds(strip, workArea, rightEdge = strip.x + strip.width) {
 }
 
 module.exports = { dockBounds, snapPlacement, foldedBounds, titlebarSpace, DEFAULT_PLACEMENT,
-  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH };
+  STRIP_WIDTH, STRIP_MAX_WIDTH, STRIP_HEIGHT, FOLDED_WIDTH, TITLEBAR_LEFT, TITLEBAR_RIGHT, TITLEBAR_INSET };
