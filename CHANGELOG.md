@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2026-12-19
+
+- **Claude Desktop Usage Monitor (`claude/` v0.1.0):** Add a native WPF titlebar strip for Claude Desktop on Windows with incremental local Code/Cowork JSONL parsing, rolling 5-hour/7-day plan quota fallback from `plan-usage-history.json`, 17 customizable counters, and atomic `claude_desktop_config.json` MCP registration.
+- **Token Rate Unified Terminal (`unified/` v0.1.0):** Add a local Web Console (`127.0.0.1:17930`) aggregating GPT (Codex), Claude, and Gemini (Antigravity) with a smooth spline Token Rate chart, cross-harness Analytics, a unified 3-harness plugin and strip control center, and a zero-console Windows tray launcher with Desktop and Start Menu shortcuts (`npm run install:shortcut`).
+- **Codex (`0.6.0`):** Recover `.jsonl.zst` archived sessions from `archived_sessions/`, fix token accounting when resuming legacy threads alongside detailed request records, and refine the strip with Windows 11 native typography, soft borders, and 0-DIP vertical titlebar alignment.
+- **Antigravity (`0.2.2`):** Refine the titlebar strip with Windows 11 native typography, soft borders, right-edge icon clearance (`TITLEBAR_RIGHT=224`), and 0-DIP vertical titlebar alignment.
+
 ## 0.5.1 - 2026-12-12
 
 - Wait for temporary Windows file locks to clear before replacing the installed launcher and window observer.

@@ -23,3 +23,7 @@ jobs:
       - run: npm test
       - run: npm --prefix antigravity test
       - run: npm --prefix antigravity run package:windows
+      - run: npm --prefix claude run build
+      - run: npm --prefix claude test
+      - run: npm --prefix unified run build
+      - run: npm --prefix unified test

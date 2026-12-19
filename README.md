@@ -56,6 +56,17 @@ The monitor reads local Codex logs, including chats from before installation. Da
 - **Context** updates after a request. After compaction, the strip waits for the next usage record to show the remaining tokens.
 - **API equivalent** estimates what the same requests would cost at [Standard API rates](docs/PRICING.md). Cached input is priced separately. A **≥** marks a partial estimate.
 
+## Multi-harness suite
+
+This repository ships a complete Windows monitoring suite across three desktop coding harnesses plus a unified local console:
+
+| Package | Target | Highlights |
+| --- | --- | --- |
+| **Codex Usage Monitor** (root) | Codex Desktop (GPT) | Native WPF titlebar strip, sidebar dashboard, archived `.jsonl.zst` session recovery, and Windows x64 installer. |
+| **[Antigravity Usage Monitor](antigravity/README.md)** (`antigravity/`) | Antigravity Desktop (Gemini) | Native titlebar strip, sidebar history & model comparison, and Windows x64 installer. |
+| **[Claude Usage Monitor](claude/README.md)** (`claude/`) | Claude Desktop (Code / Cowork / Chat) | Native titlebar strip, local JSONL + `plan-usage-history.json` quota-only fallback, and atomic MCP registration. |
+| **[Token Rate Unified Hub](unified/README.md)** (`unified/`) | GPT + Claude + Gemini | Local web console (`127.0.0.1:17930`) with smooth spline Token Rate charts, cross-harness analytics, plugin/strip control center, and zero-console tray launcher. |
+
 ## Troubleshooting
 
 **Missing sidebar entry?** Check that **Codex Usage Monitor** is enabled in Codex plugins, then fully quit and reopen Codex. Run the installer again to repair the connection.
@@ -64,6 +75,6 @@ The monitor reads local Codex logs, including chats from before installation. Da
 
 To update, run the latest installer. To uninstall, open **Windows Settings → Apps → Installed apps** and select **Codex Usage Monitor**.
 
-[Antigravity edition](antigravity/README.md) · [Build from source](CONTRIBUTING.md) · [MIT license](LICENSE)
+[Antigravity edition](antigravity/README.md) · [Claude edition](claude/README.md) · [Token Rate Hub](unified/README.md) · [Build from source](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 Based on [harveyxiacn/codex-usage-monitor](https://github.com/harveyxiacn/codex-usage-monitor).

@@ -1,0 +1,16 @@
+{
+  "name": "usage-monitor-hub",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unified 3-Harness Management & Statistics Terminal for Codex (GPT), Claude Desktop, and Antigravity (Gemini).",
+  "engines": {
+    "node": ">=24.5"
+  },
+  "scripts": {
+    "start": "node server/launch.js",
+    "test": "node --test test/*.test.js",
+    "build": "node desktop/build-native.js",
+    "install:shortcut": "node desktop/install-shortcut.js",
+    "uninstall:shortcut": "node desktop/install-shortcut.js --uninstall"
+  }
+}

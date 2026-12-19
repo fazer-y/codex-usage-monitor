@@ -1,6 +1,6 @@
 {
   "name": "codex-usage-monitor",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Customize the live Codex strip and compare usage and performance by project, conversation, date and model.",
   "mcpServers": "./mcp.json",
   "requires_local_executor": true,

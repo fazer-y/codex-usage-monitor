@@ -9,7 +9,7 @@ const pkg = require('../package.json');
 function installedReadme(text) {
   // Keep screenshots and guides on the matching release tag, outside the installer.
   const repo = pkg.homepage.split('#')[0];
-  return text.replace(/\]\((docs\/|antigravity\/|CONTRIBUTING\.md)([^)]*)\)/g,
+  return text.replace(/\]\((docs\/|antigravity\/|claude\/|unified\/|CONTRIBUTING\.md|CHANGELOG\.md)([^)]*)\)/g,
     (_, prefix, rest) => '](' + repo + '/blob/v' + pkg.version + '/' + prefix + rest
       + (rest.endsWith('.png') ? '?raw=true' : '') + ')');
 }

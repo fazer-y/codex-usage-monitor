@@ -56,6 +56,17 @@
 - **上下文** 随请求更新。压缩后，统计条会在收到下一条用量记录时显示剩余 Token。
 - **API 等价费用** 按 [API 标准价格](docs/PRICING.md)估算同等用量的费用，缓存读取单独计价。**≥** 表示只计入已知部分。
 
+## 多端监控套件
+
+本仓库包含覆盖三大桌面编程客户端与统一本地控制台的完整 Windows 监控套件：
+
+| 模块 | 适配客户端 | 核心能力 |
+| --- | --- | --- |
+| **Codex Usage Monitor**（根目录） | Codex Desktop（GPT） | 原生 WPF 标题栏统计条、侧栏统计页、归档 `.jsonl.zst` 会话恢复与 Windows x64 安装包。 |
+| **[Antigravity Usage Monitor](antigravity/README.zh-CN.md)**（`antigravity/`） | Antigravity Desktop（Gemini） | 原生标题栏统计条、侧栏历史与模型对比以及 Windows x64 安装包。 |
+| **[Claude Usage Monitor](claude/README.zh-CN.md)**（`claude/`） | Claude Desktop（Code / Cowork / Chat） | 原生标题栏统计条、本地 JSONL + `plan-usage-history.json` 纯额度回退模式与原子化 MCP 注册。 |
+| **[Token Rate 统一终端](unified/README.zh-CN.md)**（`unified/`） | GPT + Claude + Gemini | 本地 Web 控制台（`127.0.0.1:17930`），提供平滑 Token Rate 曲线、跨平台分析、三端插件/统计条控制中心与无黑框托盘启动器。 |
+
 ## 常见问题
 
 **侧栏找不到入口？** 在 Codex 插件列表里确认已启用 **Codex Usage Monitor**，然后完全退出并重新打开 Codex。重新运行安装包可以修复插件连接。
@@ -64,6 +75,6 @@
 
 升级时直接运行最新版安装包。卸载时，在 **Windows 设置 → 应用 → 已安装的应用** 中选择 **Codex Usage Monitor**。
 
-[Antigravity 版](antigravity/README.zh-CN.md) · [从源码构建](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+[Antigravity 版](antigravity/README.zh-CN.md) · [Claude 版](claude/README.zh-CN.md) · [Token Rate 统一终端](unified/README.zh-CN.md) · [从源码构建](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
 
 基于 [harveyxiacn/codex-usage-monitor](https://github.com/harveyxiacn/codex-usage-monitor) 开发。
